@@ -1,0 +1,139 @@
+// Frontend data layer.
+// Tries the Vercel serverless API (Google Sheets). When the API reports
+// not configured (501 {configured:false}), falls back transparently to
+// localStorage so the app works immediately on the device.
+import { newId } from './lib.js'
+
+const LOCAL_KEY = 'ritmo-local-v1'
+
+let configured = false
+export function isSheetsConfigured() { return configured }
+
+function loadLocal() {
+  try {
+    const raw = localStorage.getItem(LOCAL_KEY)
+    if (!raw) return { tasks: [], habits: [], checks: [] }
+    const parsed = JSON.parse(raw)
+    return {
+      tasks: parsed.tasks || [],
+      habits: parsed.habits || [],
+      checks: parsed.checks || []
+    }
+  } catch {
+    return { tasks: [], habits: [], checks: [] }
+  }
+}
+
+function saveLocal(data) {
+  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(data)) } catch { /* storage full/blocked */ }
+}
+
+async function apiJson(path, options) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) }
+  })
+  const body = await res.json().catch(() => ({}))
+  if (res.status === 501 && body.configured === false) {
+    configured = false
+    const err = new Error('not-configured')
+    err.notConfigured = true
+    throw err
+  }
+  if (!res.ok) throw new Error(body.error || `Erro ${res.status}`)
+  return body
+}
+
+export async function loadAll() {
+  try {
+    const data = await apiJson('/api/data')
+    configured = data.configured !== false
+    return { tasks: data.tasks || [], habits: data.habits || [], checks: data.checks || [], configured }
+  } catch (e) {
+    if (e.notConfigured) {
+      configured = false
+      return { ...loadLocal(), configured: false }
+    }
+    // Network error: still show local data rather than a blank app.
+    configured = false
+    return { ...loadLocal(), configured: false }
+  }
+}
+
+async function mutateLocal(fn) {
+  const data = loadLocal()
+  const next = fn(data)
+  saveLocal(next)
+  return next
+}
+
+// ---- Tasks ----
+export async function createTask({ title, notes, due_date }) {
+  const now = new Date().toISOString()
+  const task = { id: newId(), title, notes: notes || '', due_date: due_date || null, done: false, done_at: null, created_at: now }
+  if (configured) { await apiJson('/api/tasks', { method: 'POST', body: JSON.stringify(task) }); return task }
+  await mutateLocal((d) => ({ ...d, tasks: [...d.tasks, task] }))
+  return task
+}
+
+export async function updateTask(id, patch) {
+  if (configured) { await apiJson('/api/tasks', { method: 'PATCH', body: JSON.stringify({ id, ...patch }) }); return }
+  await mutateLocal((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, ...patch } : t)) }))
+}
+
+export async function deleteTask(id) {
+  if (configured) { await apiJson(`/api/tasks?id=${encodeURIComponent(id)}`, { method: 'DELETE' }); return }
+  await mutateLocal((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== id) }))
+}
+
+export async function toggleTask(task) {
+  const now = new Date().toISOString()
+  const patch = task.done
+    ? { done: false, done_at: null }
+    : { done: true, done_at: now }
+  await updateTask(task.id, patch)
+  return { ...task, ...patch }
+}
+
+// ---- Habits ----
+export async function createHabit({ name, weekdays }) {
+  const now = new Date().toISOString()
+  const habit = { id: newId(), name, weekdays: JSON.stringify(weekdays), created_at: now }
+  if (configured) { await apiJson('/api/habits', { method: 'POST', body: JSON.stringify(habit) }); return habit }
+  await mutateLocal((d) => ({ ...d, habits: [...d.habits, habit] }))
+  return habit
+}
+
+export async function updateHabit(id, patch) {
+  if (configured) { await apiJson('/api/habits', { method: 'PATCH', body: JSON.stringify({ id, ...patch }) }); return }
+  await mutateLocal((d) => ({ ...d, habits: d.habits.map((h) => (h.id === id ? { ...h, ...patch } : h)) }))
+}
+
+export async function deleteHabit(id) {
+  if (configured) { await apiJson(`/api/habits?id=${encodeURIComponent(id)}`, { method: 'DELETE' }); return }
+  await mutateLocal((d) => ({
+    ...d,
+    habits: d.habits.filter((h) => h.id !== id),
+    checks: d.checks.filter((c) => c.habit_id !== id)
+  }))
+}
+
+// ---- Check-ins ----
+export async function toggleCheck(habitId, date) {
+  if (configured) {
+    const res = await apiJson('/api/checks', { method: 'POST', body: JSON.stringify({ habit_id: habitId, date }) })
+    return res.checked
+  }
+  let checked = false
+  await mutateLocal((d) => {
+    const exists = d.checks.some((c) => c.habit_id === habitId && c.date === date)
+    checked = !exists
+    return {
+      ...d,
+      checks: exists
+        ? d.checks.filter((c) => !(c.habit_id === habitId && c.date === date))
+        : [...d.checks, { id: newId(), habit_id: habitId, date, created_at: new Date().toISOString() }]
+    }
+  })
+  return checked
+}
