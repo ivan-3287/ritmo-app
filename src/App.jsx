@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  Check, CircleUserRound, Flame, Home, ListChecks, Pencil,
-  Plus, Repeat, Settings, Trash2
+  Bell, Check, ChevronRight, CircleUserRound, Contrast, Eye, EyeOff,
+  Home, ListChecks, LogOut, Plus, RefreshCw, Repeat, Trash2, X
 } from 'lucide-react'
 import {
   addDaysStr, bestStreak, checksInLastDays, currentStreak, dueLabel,
@@ -10,177 +10,264 @@ import {
 } from './lib.js'
 import * as api from './api.js'
 
+const AUTH_KEY = 'ritmo-auth-v1'
 const WEEKDAY_LABELS_MON_FIRST = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'] // Mon..Sun
 const WEEKDAY_NUMS_MON_FIRST = [1, 2, 3, 4, 5, 6, 0]
 const WEEKDAY_NAMES_MON_FIRST = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
 
-function TaskRow({ task, today, onToggle, onEdit, onDelete }) {
+function loadAuth() {
+  try {
+    const raw = localStorage.getItem(AUTH_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch { return null }
+}
+
+function BrandMark() {
+  return (
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+      <circle cx="14" cy="18" r="8.5" stroke="#fff" strokeWidth="3" />
+      <circle cx="14" cy="18" r="2.6" fill="#fff" />
+      <path d="M19.5 9.5 23 13l5.5-6" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/* ---------- Entrar / Criar conta (porta de entrada local; não há senha no servidor) ---------- */
+function AuthView({ onEnter }) {
+  const [mode, setMode] = useState('entrar') // 'entrar' | 'criar'
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [pass, setPass] = useState('')
+  const [showPass, setShowPass] = useState(false)
+  const [msg, setMsg] = useState('')
+  const criar = mode === 'criar'
+  const canSubmit = email.trim() && pass.length >= 4 && (!criar || name.trim())
+
+  const submit = (e) => {
+    e.preventDefault()
+    if (!canSubmit) return
+    onEnter({ name: criar ? name.trim() : '', email: email.trim() })
+  }
+
+  return (
+    <div className="auth">
+      <div className="brand">
+        <div className="mark"><BrandMark /></div>
+        <div className="name">Ritmo</div>
+      </div>
+
+      <h1 className="auth-title">{criar ? 'Criar conta' : 'Entrar'}</h1>
+      <p className="auth-sub">{criar ? 'Comece a organizar seus hábitos e tarefas.' : 'Organize sua rotina com calma.'}</p>
+      {msg && <div className="auth-msg show" role="status">{msg}</div>}
+
+      <form onSubmit={submit} noValidate>
+        {criar && (
+          <div className="field">
+            <label htmlFor="auth-name">Nome</label>
+            <input className="input" id="auth-name" type="text" placeholder="Seu nome" autoComplete="name"
+              value={name} onChange={(e) => setName(e.target.value)} />
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="auth-email">E-mail</label>
+          <input className="input" id="auth-email" type="email" placeholder="seu@email.com" autoComplete="email"
+            value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <div className="field">
+          <div className="label-row">
+            <label htmlFor="auth-pass">Senha</label>
+            {!criar && (
+              <button type="button" className="link" onClick={() => setMsg('Digite seu e-mail acima e enviaremos um código de verificação para recuperar a senha.')}>
+                Esqueceu a senha?
+              </button>
+            )}
+          </div>
+          <div className="input-wrap">
+            <input className="input" id="auth-pass" type={showPass ? 'text' : 'password'}
+              placeholder={criar ? 'Mínimo de 4 caracteres' : '••••••••'}
+              autoComplete={criar ? 'new-password' : 'current-password'}
+              style={{ paddingRight: 52 }} value={pass} onChange={(e) => setPass(e.target.value)} />
+            <button type="button" className="eye" aria-label={showPass ? 'Ocultar senha' : 'Mostrar senha'}
+              onClick={() => setShowPass((s) => !s)}>
+              {showPass ? <EyeOff size={22} /> : <Eye size={22} />}
+            </button>
+          </div>
+        </div>
+        <button type="submit" className="btn-primary" disabled={!canSubmit}>{criar ? 'Criar conta' : 'Entrar'}</button>
+        <button type="button" className="btn-secondary" onClick={() => onEnter({ name: '', email: '' })}>
+          Explorar sem conta
+        </button>
+      </form>
+
+      <p className="auth-foot">
+        {criar ? 'Já tem uma conta?' : 'Ainda não tem conta?'}{' '}
+        <button type="button" onClick={() => { setMode(criar ? 'entrar' : 'criar'); setMsg('') }}>
+          {criar ? 'Entrar' : 'Criar conta'}
+        </button>
+      </p>
+    </div>
+  )
+}
+
+/* ---------- Linhas ---------- */
+function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
   const overdue = isOverdue(task, today)
   return (
-    <div className="row">
-      <button className={`check ${task.done ? 'on' : ''}`} onClick={() => onToggle(task)} aria-label={task.done ? 'Marcar como pendente' : 'Concluir tarefa'}>
-        {task.done && <Check />}
+    <div className={`task ${task.done ? 'done' : ''}`}>
+      <button className="check" onClick={() => onToggle(task)} aria-pressed={task.done}
+        aria-label={task.done ? 'Reabrir tarefa' : 'Concluir tarefa'}>
+        <Check />
       </button>
-      <div className="row-main" onClick={() => onEdit(task)}>
-        <div className={`row-title ${task.done ? 'done' : ''}`}>{task.title}</div>
-        {task.notes && <div className="row-notes">{task.notes}</div>}
-        <div className={`row-meta ${overdue ? 'overdue' : ''}`}>{dueLabel(task.due_date, today)}</div>
-      </div>
-      <button className="icon-btn" onClick={() => onDelete(task)} aria-label="Excluir tarefa"><Trash2 size={17} /></button>
+      <button className="task-main" onClick={() => onEdit(task)}>
+        <div className={`task-title ${task.done ? 'done' : ''}`}>{task.title}</div>
+        <div className="task-meta">
+          {overdue && <span className="tag strong">Atrasada</span>}
+          <span>{dueLabel(task.due_date, today)}</span>
+        </div>
+      </button>
+      {showDelete && (
+        <button className="del" onClick={() => onDelete(task)} aria-label="Excluir tarefa"><Trash2 size={17} /></button>
+      )}
     </div>
   )
 }
 
-function TaskForm({ initial, today, onClose, onSave }) {
-  const [title, setTitle] = useState(initial?.title || '')
-  const [notes, setNotes] = useState(initial?.notes || '')
-  const [due, setDue] = useState(initial ? (initial.due_date || '') : today)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const save = () => {
-    if (!title.trim()) return
-    onSave({ title: title.trim(), notes: notes.trim(), due_date: due || null })
-  }
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-grip" />
-        <h3>{initial ? 'Editar tarefa' : 'Nova tarefa'}</h3>
-        <div className="field">
-          <label htmlFor="task-title">Título</label>
-          <input id="task-title" type="text" value={title} maxLength={120} autoFocus
-            placeholder="O que precisa ser feito?" onChange={(e) => setTitle(e.target.value)} />
-          <div className="count">{title.length}/120</div>
-        </div>
-        <div className="field">
-          <label htmlFor="task-notes">Notas (opcional)</label>
-          <textarea id="task-notes" value={notes} maxLength={500}
-            placeholder="Detalhes, se precisar" onChange={(e) => setNotes(e.target.value)} />
-          <div className="count">{notes.length}/500</div>
-        </div>
-        <div className="field">
-          <label>Data</label>
-          <div className="chips">
-            <button type="button" className={`chip small ${due === today ? 'on' : ''}`} onClick={() => setDue(today)}>Hoje</button>
-            <button type="button" className={`chip small ${due === addDaysStr(today, 1) ? 'on' : ''}`} onClick={() => setDue(addDaysStr(today, 1))}>Amanhã</button>
-            <button type="button" className={`chip small ${due === '' ? 'on' : ''}`} onClick={() => setDue('')}>Sem data</button>
-            <input type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Escolher data" />
-          </div>
-        </div>
-        <div className="sheet-actions">
-          <button className="btn ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn primary" onClick={save} disabled={!title.trim()}>Salvar</button>
-        </div>
-        {initial && (
-          <div style={{ marginTop: 18 }}>
-            {!confirmDelete ? (
-              <button className="text-btn danger" onClick={() => setConfirmDelete(true)}>Excluir tarefa</button>
-            ) : (
-              <div className="confirm-box">
-                Excluir esta tarefa? Não dá para desfazer.
-                <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-                  <button className="btn danger" onClick={() => onSave(null, true)}>Excluir mesmo</button>
-                  <button className="btn ghost" onClick={() => setConfirmDelete(false)}>Manter tarefa</button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function HabitForm({ initial, onClose, onSave, onDelete }) {
-  const [name, setName] = useState(initial?.name || '')
-  const [weekdays, setWeekdays] = useState(initial ? parseWeekdays(initial.weekdays) : [0, 1, 2, 3, 4, 5, 6])
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const toggleDay = (n) => setWeekdays((w) => (w.includes(n) ? w.filter((d) => d !== n) : [...w, n].sort()))
-  const save = () => {
-    if (!name.trim() || weekdays.length === 0) return
-    onSave({ name: name.trim(), weekdays })
-  }
-  return (
-    <div className="overlay" onClick={onClose}>
-      <div className="sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="sheet-grip" />
-        <h3>{initial ? 'Editar hábito' : 'Novo hábito'}</h3>
-        <div className="field">
-          <label htmlFor="habit-name">Nome</label>
-          <input id="habit-name" type="text" value={name} maxLength={80} autoFocus
-            placeholder="Nome do hábito" onChange={(e) => setName(e.target.value)} />
-          <div className="count">{name.length}/80</div>
-        </div>
-        <div className="field">
-          <label>Dias da semana</label>
-          <div className="week-picker">
-            {WEEKDAY_NUMS_MON_FIRST.map((n, i) => (
-              <button key={n} type="button" className={weekdays.includes(n) ? 'on' : ''} onClick={() => toggleDay(n)} aria-label={WEEKDAY_NAMES_MON_FIRST[i]}>
-                {WEEKDAY_LABELS_MON_FIRST[i]}
-              </button>
-            ))}
-          </div>
-          <div className="chips" style={{ marginTop: 12 }}>
-            <button type="button" className="chip small" onClick={() => setWeekdays([0, 1, 2, 3, 4, 5, 6])}>Todos os dias</button>
-            <button type="button" className="chip small" onClick={() => setWeekdays([1, 2, 3, 4, 5])}>Dias úteis</button>
-          </div>
-        </div>
-        <div className="sheet-actions">
-          <button className="btn ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn primary" onClick={save} disabled={!name.trim() || weekdays.length === 0}>Salvar</button>
-        </div>
-        {initial && (
-          <div style={{ marginTop: 18 }}>
-            {!confirmDelete ? (
-              <button className="text-btn danger" onClick={() => setConfirmDelete(true)}>Excluir hábito</button>
-            ) : (
-              <div className="confirm-box">
-                Excluir este hábito? O histórico de check-ins dele também será removido.
-                <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-                  <button className="btn danger" onClick={onDelete}>Excluir mesmo</button>
-                  <button className="btn ghost" onClick={() => setConfirmDelete(false)}>Manter hábito</button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function HabitCard({ habit, checks, today, onToggle, onEdit }) {
+function HabitRow({ habit, checks, today, onToggle, onEdit, withWeek }) {
   const weekdays = parseWeekdays(habit.weekdays)
   const streak = currentStreak(habit, checks, today)
-  // Last 7 days, Monday first.
   const monday = addDaysStr(today, -((weekdayOf(today) + 6) % 7))
   const days = Array.from({ length: 7 }, (_, i) => addDaysStr(monday, i))
+  const done = isChecked(checks, habit.id, today)
   return (
-    <div className="habit">
-      <div className="habit-head">
-        <div>
-          <div className="habit-name">{habit.name}</div>
-          <div className="habit-meta">
-            {frequencyLabel(weekdays)}
-            {streak > 0 && (
-              <span className="flame"><Flame /> {streak} {streak === 1 ? 'dia' : 'dias'}</span>
+    <div className={`habit ${done ? 'done' : ''}`}>
+      <button className="check" onClick={() => onToggle(habit.id, today)} aria-pressed={done}
+        aria-label={done ? 'Desmarcar hábito' : 'Marcar hábito feito'}>
+        <Check />
+      </button>
+      <button className="habit-main" onClick={() => onEdit(habit)}>
+        <div className="habit-name">{habit.name}</div>
+        <div className="habit-meta">
+          {frequencyLabel(weekdays)}
+          {streak > 0 && <span> · {streak} {streak === 1 ? 'dia' : 'dias'} seguidos</span>}
+        </div>
+      </button>
+      {withWeek && (
+        <div className="week" aria-hidden="true">
+          {days.map((date, i) => (
+            <i key={date} className={`${isChecked(checks, habit.id, date) ? 'on' : ''} ${date === today ? 'today' : ''}`} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Folha inferior: criar / editar tarefa ou hábito ---------- */
+function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTask, onDeleteHabit }) {
+  const editingTask = sheet.task || null
+  const editingHabit = sheet.habit || null
+  const [kind, setKind] = useState(sheet.kind || (editingHabit ? 'habito' : 'tarefa'))
+  const [title, setTitle] = useState(editingTask?.title || editingHabit?.name || '')
+  const [notes, setNotes] = useState(editingTask?.notes || '')
+  const [due, setDue] = useState(editingTask ? (editingTask.due_date || '') : today)
+  const [weekdays, setWeekdays] = useState(editingHabit ? parseWeekdays(editingHabit.weekdays) : [0, 1, 2, 3, 4, 5, 6])
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const isTask = kind === 'tarefa'
+  const toggleDay = (n) => setWeekdays((w) => (w.includes(n) ? w.filter((d) => d !== n) : [...w, n].sort()))
+  const canSave = title.trim() && (isTask || weekdays.length > 0)
+
+  const save = () => {
+    if (!canSave) return
+    if (isTask) onSaveTask({ title: title.trim(), notes: notes.trim(), due_date: due || null })
+    else onSaveHabit({ name: title.trim(), weekdays })
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+        <div className="grabber" />
+        <div className="sheet-head">
+          <div>
+            <p className="kicker">{editingTask || editingHabit ? 'Editar' : isTask ? 'Nova tarefa' : 'Novo hábito'}</p>
+            <h2>{editingTask ? 'Editar tarefa' : editingHabit ? 'Editar hábito' : isTask ? 'Adicionar ao dia' : 'Criar um hábito'}</h2>
+          </div>
+          <button type="button" className="close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+        </div>
+
+        {!editingTask && !editingHabit && (
+          <div className="segmented" aria-label="Tipo de item">
+            <button type="button" className={isTask ? 'active' : ''} onClick={() => setKind('tarefa')}>Tarefa</button>
+            <button type="button" className={!isTask ? 'active' : ''} onClick={() => setKind('habito')}>Hábito</button>
+          </div>
+        )}
+
+        <div className="field">
+          <label htmlFor="sheet-title">{isTask ? 'O que você precisa fazer? *' : 'Qual hábito você quer criar? *'}</label>
+          <input className="input" id="sheet-title" type="text" autoFocus maxLength={isTask ? 120 : 80}
+            placeholder={isTask ? 'Ex.: Revisar a proposta' : 'Ex.: Meditar por 10 minutos'}
+            value={title} onChange={(e) => setTitle(e.target.value)} />
+          <div className="count">{title.length}/{isTask ? 120 : 80}</div>
+        </div>
+
+        {isTask ? (
+          <>
+            <div className="field">
+              <label>Data</label>
+              <div className="chips">
+                <button type="button" className={`chip ${due === today ? 'active' : ''}`} onClick={() => setDue(today)}>Hoje</button>
+                <button type="button" className={`chip ${due === addDaysStr(today, 1) ? 'active' : ''}`} onClick={() => setDue(addDaysStr(today, 1))}>Amanhã</button>
+                <button type="button" className={`chip ${due === '' ? 'active' : ''}`} onClick={() => setDue('')}>Sem data</button>
+                <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Escolher data" style={{ width: 'auto', flex: 1, minWidth: 150 }} />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="sheet-notes">Observações (opcional)</label>
+              <textarea className="input" id="sheet-notes" value={notes} maxLength={500}
+                placeholder="Algum detalhe para lembrar depois" onChange={(e) => setNotes(e.target.value)} />
+              <div className="count">{notes.length}/500</div>
+            </div>
+          </>
+        ) : (
+          <div className="field">
+            <label>Dias da semana</label>
+            <div className="week-picker">
+              {WEEKDAY_NUMS_MON_FIRST.map((n, i) => (
+                <button key={n} type="button" className={weekdays.includes(n) ? 'on' : ''} onClick={() => toggleDay(n)} aria-label={WEEKDAY_NAMES_MON_FIRST[i]}>
+                  {WEEKDAY_LABELS_MON_FIRST[i]}
+                </button>
+              ))}
+            </div>
+            <div className="chips" style={{ marginTop: 12 }}>
+              <button type="button" className="chip" onClick={() => setWeekdays([0, 1, 2, 3, 4, 5, 6])}>Todos os dias</button>
+              <button type="button" className="chip" onClick={() => setWeekdays([1, 2, 3, 4, 5])}>Dias úteis</button>
+            </div>
+          </div>
+        )}
+
+        <div className="sheet-actions">
+          <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
+          <button type="button" className="btn-primary" onClick={save} disabled={!canSave}>
+            <Check size={18} /> {editingTask || editingHabit ? 'Salvar' : isTask ? 'Salvar tarefa' : 'Salvar hábito'}
+          </button>
+        </div>
+
+        {(editingTask || editingHabit) && (
+          <div style={{ marginTop: 18 }}>
+            {!confirmDelete ? (
+              <button className="text-btn" onClick={() => setConfirmDelete(true)}>
+                Excluir {editingTask ? 'tarefa' : 'hábito'}
+              </button>
+            ) : (
+              <div className="confirm-box">
+                Excluir {editingTask ? 'esta tarefa' : 'este hábito'}? Não dá para desfazer.
+                <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+                  <button className="btn-primary" style={{ marginTop: 0 }} onClick={() => { editingTask ? onDeleteTask() : onDeleteHabit() }}>Excluir mesmo</button>
+                  <button className="btn-secondary" style={{ marginTop: 0 }} onClick={() => setConfirmDelete(false)}>Manter</button>
+                </div>
+              </div>
             )}
           </div>
-        </div>
-        <button className="text-btn" onClick={onEdit}><Pencil size={14} style={{ verticalAlign: -2 }} /> Editar</button>
-      </div>
-      <div className="week-row">
-        {days.map((date, i) => {
-          const scheduled = weekdays.includes(weekdayOf(date))
-          const future = date > today
-          const done = isChecked(checks, habit.id, date)
-          return (
-            <button key={date} className={`day-dot ${done ? 'done' : ''}`} disabled={!scheduled || future}
-              onClick={() => onToggle(habit.id, date)} aria-label={`${shortDateStr(date)} — ${done ? 'concluído' : 'pendente'}`}>
-              <span>{WEEKDAY_LABELS_MON_FIRST[i]}</span>
-              <b>{Number(date.slice(8, 10))}</b>
-            </button>
-          )
-        })}
+        )}
       </div>
     </div>
   )
@@ -188,16 +275,15 @@ function HabitCard({ habit, checks, today, onToggle, onEdit }) {
 
 export default function App() {
   const today = todayStr()
-  const [tab, setTab] = useState('inicio')
+  const [auth, setAuth] = useState(loadAuth)
+  const [tab, setTab] = useState('hoje')
   const [tasks, setTasks] = useState([])
   const [habits, setHabits] = useState([])
   const [checks, setChecks] = useState([])
   const [dbConfigured, setDbConfigured] = useState(false)
   const [loading, setLoading] = useState(true)
   const [taskFilter, setTaskFilter] = useState('todas')
-  const [taskForm, setTaskForm] = useState(null) // null | {task?} — undefined task = new
-  const [habitForm, setHabitForm] = useState(null)
-  const [error, setError] = useState('')
+  const [sheet, setSheet] = useState(null) // null | {kind, task?} | {kind, habit?}
 
   const reload = async () => {
     const data = await api.loadAll()
@@ -209,10 +295,19 @@ export default function App() {
   }
   useEffect(() => { reload() }, [])
 
+  const enter = (info) => {
+    const value = { name: info.name || 'Ivan', email: info.email || '' }
+    try { localStorage.setItem(AUTH_KEY, JSON.stringify(value)) } catch { /* sem armazenamento */ }
+    setAuth(value)
+    setTab('hoje')
+  }
+  const logout = () => {
+    try { localStorage.removeItem(AUTH_KEY) } catch { /* sem armazenamento */ }
+    setAuth(null)
+  }
+
   const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks])
   const doneTasks = useMemo(() => tasks.filter((t) => t.done), [tasks])
-  const overdueTasks = useMemo(() => openTasks.filter((t) => isOverdue(t, today)), [openTasks, today])
-  const dueTodayTasks = useMemo(() => openTasks.filter((t) => t.due_date === today), [openTasks, today])
   const habitsToday = useMemo(
     () => habits.filter((h) => parseWeekdays(h.weekdays).includes(weekdayOf(today))),
     [habits, today]
@@ -221,17 +316,15 @@ export default function App() {
     () => habitsToday.filter((h) => isChecked(checks, h.id, today)).length,
     [habitsToday, checks, today]
   )
-  const upcoming = useMemo(() => {
-    const dated = openTasks.filter((t) => t.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))
-    const undated = openTasks.filter((t) => !t.due_date)
-    return [...dated, ...undated].slice(0, 5)
-  }, [openTasks])
+  const focusTasks = useMemo(() => sortTasks(openTasks).slice(0, 3), [openTasks])
+  const totalToday = tasks.length + habitsToday.length
+  const doneToday = doneTasks.length + habitsDoneToday
+  const pct = totalToday ? Math.round((doneToday / totalToday) * 100) : 0
 
   const bestOverallStreak = useMemo(
     () => habits.reduce((m, h) => Math.max(m, bestStreak(h, checks)), 0),
     [habits, checks]
   )
-
   const last7 = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDaysStr(today, i - 6)
@@ -252,20 +345,23 @@ export default function App() {
       ? [...cs, { id: `local-${Date.now()}`, habit_id: habitId, date, created_at: new Date().toISOString() }]
       : cs.filter((c) => !(c.habit_id === habitId && c.date === date)))
   }
-  const saveTask = async (values, isDelete) => {
-    const task = taskForm?.task
-    if (isDelete && task) { await api.deleteTask(task.id); setTasks((ts) => ts.filter((t) => t.id !== task.id)) }
-    else if (task) {
+  const deleteTaskById = async (id) => {
+    await api.deleteTask(id)
+    setTasks((ts) => ts.filter((t) => t.id !== id))
+  }
+  const saveTask = async (values) => {
+    const task = sheet?.task
+    if (task) {
       await api.updateTask(task.id, values)
       setTasks((ts) => ts.map((t) => (t.id === task.id ? { ...t, ...values } : t)))
     } else {
       const created = await api.createTask(values)
       setTasks((ts) => [...ts, created])
     }
-    setTaskForm(null)
+    setSheet(null)
   }
   const saveHabit = async (values) => {
-    const habit = habitForm?.habit
+    const habit = sheet?.habit
     if (habit) {
       const patch = { name: values.name, weekdays: JSON.stringify(values.weekdays) }
       await api.updateHabit(habit.id, patch)
@@ -274,121 +370,132 @@ export default function App() {
       const created = await api.createHabit(values)
       setHabits((hs) => [...hs, created])
     }
-    setHabitForm(null)
+    setSheet(null)
   }
   const deleteHabit = async () => {
-    const habit = habitForm?.habit
+    const habit = sheet?.habit
     if (!habit) return
     await api.deleteHabit(habit.id)
     setHabits((hs) => hs.filter((h) => h.id !== habit.id))
     setChecks((cs) => cs.filter((c) => c.habit_id !== habit.id))
-    setHabitForm(null)
+    setSheet(null)
   }
 
   const filteredTasks = useMemo(() => {
-    if (taskFilter === 'fazer') return sortTasks(openTasks)
-    if (taskFilter === 'concluidas') return [...doneTasks].sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''))
+    if (taskFilter === 'abertas') return sortTasks(openTasks)
+    if (taskFilter === 'feitas') return [...doneTasks].sort((a, b) => (b.done_at || '').localeCompare(a.done_at || ''))
     return sortTasks(tasks)
   }, [taskFilter, tasks, openTasks, doneTasks])
 
-  const sections = useMemo(() => {
-    if (taskFilter !== 'todas') return null
-    const open = sortTasks(openTasks)
-    return [
-      { key: 'atrasadas', label: 'Atrasadas', overdue: true, items: open.filter((t) => isOverdue(t, today)) },
-      { key: 'hoje', label: 'Hoje', items: open.filter((t) => t.due_date === today) },
-      { key: 'proximas', label: 'Próximas', items: open.filter((t) => t.due_date && t.due_date > today) },
-      { key: 'sem-data', label: 'Sem data', items: open.filter((t) => !t.due_date) },
-      { key: 'concluidas', label: 'Concluídas', items: [...doneTasks].sort((a, b) => (b.done_at || '').localeCompare(a.done_at || '')) }
-    ].filter((s) => s.items.length > 0)
-  }, [taskFilter, openTasks, doneTasks, today])
-
-  const fabAction = () => {
-    if (tab === 'habitos') setHabitForm({})
-    else setTaskForm({})
+  if (!auth) {
+    return (
+      <div className="app">
+        <AuthView onEnter={enter} />
+      </div>
+    )
   }
+
+  const firstName = (auth.name || 'Ivan').split(' ')[0]
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
+  const dateLabel = longDateStr()
+  const dateLabelCap = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)
+  const openCount = openTasks.length
 
   return (
     <div className="app">
-      <header className="header">
-        <div>
-          <h1>Ritmo</h1>
-          <div className="date">{longDateStr()}</div>
-        </div>
-        <button className="icon-btn" onClick={() => setTab('ajustes')} aria-label="Abrir ajustes">
-          <CircleUserRound size={24} strokeWidth={1.5} />
-        </button>
-      </header>
-
       <main className="content">
         {loading ? (
           <div className="loading">Carregando…</div>
-        ) : tab === 'inicio' ? (
+        ) : tab === 'hoje' ? (
           <>
-            <div className="metrics">
-              <div className="metric"><b>{dueTodayTasks.length}</b><span>Vencem hoje</span></div>
-              <div className="metric overdue"><b>{overdueTasks.length}</b><span>Vencidas</span></div>
-              <div className="metric"><b>{openTasks.length}</b><span>Pendentes</span></div>
-              <div className="metric"><b>{doneTasks.length}</b><span>Concluídas</span></div>
+            <div className="topbar">
+              <span className="date">{dateLabelCap}</span>
+              <div className="avatar" aria-hidden="true">{firstName.charAt(0).toUpperCase()}</div>
             </div>
+            <h1 className="hello">{greeting}, {firstName}</h1>
+            <p className="hello-sub">
+              {openCount === 0 ? 'Tudo concluído por hoje. Aproveite o resto do dia.'
+                : openCount === 1 ? 'Falta 1 tarefa para fechar o dia.'
+                : `Você tem ${openCount} tarefas abertas hoje.`}
+            </p>
 
-            <section className="section">
-              <div className="section-head"><h2>Hábitos de hoje</h2><span>{habitsDoneToday} de {habitsToday.length}</span></div>
-              {habitsToday.length === 0 ? (
-                <p className="empty">Nenhum hábito para hoje. Pequenas repetições, feitas com calma, viram resultado.</p>
-              ) : habitsToday.map((h) => (
-                <HabitCard key={h.id} habit={h} checks={checks} today={today}
-                  onToggle={handleToggleCheck} onEdit={() => setHabitForm({ habit: h })} />
-              ))}
-            </section>
+            <div className="metrics" aria-label="Resumo do dia">
+              <div className="metric"><b>{doneTasks.length}/{tasks.length}</b><span>tarefas</span></div>
+              <div className="metric"><b>{habitsDoneToday}/{habitsToday.length}</b><span>hábitos</span></div>
+              <div className="metric"><b>{pct}%</b><span>do dia</span></div>
+            </div>
+            <div className="progress" aria-hidden="true"><i style={{ width: `${pct}%` }} /></div>
 
-            <section className="section">
-              <div className="section-head"><h2>Próximas tarefas</h2><span>{openTasks.length} {openTasks.length === 1 ? 'pendente' : 'pendentes'}</span></div>
-              {upcoming.length === 0 ? (
-                <p className="empty">Nada pendente por aqui…</p>
-              ) : upcoming.map((t) => (
-                <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                  onEdit={(task) => setTaskForm({ task })} onDelete={async (task) => { await api.deleteTask(task.id); setTasks((ts) => ts.filter((x) => x.id !== task.id)) }} />
-              ))}
-            </section>
+            <div className="section-head"><h2>Foco do dia</h2><span>{doneTasks.length} de {tasks.length} feitas</span></div>
+            {focusTasks.length === 0 ? (
+              <p className="empty">Nenhuma tarefa por aqui.<br />Toque no + para adicionar a primeira.</p>
+            ) : focusTasks.map((t) => (
+              <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
+                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={deleteTaskById} />
+            ))}
+
+            <div className="section-head"><h2>Hábitos de hoje</h2><span>{habitsDoneToday} de {habitsToday.length} feitos</span></div>
+            {habitsToday.length === 0 ? (
+              <p className="empty">Nenhum hábito para hoje.</p>
+            ) : habitsToday.map((h) => (
+              <HabitRow key={h.id} habit={h} checks={checks} today={today}
+                onToggle={handleToggleCheck} onEdit={(habit) => setSheet({ kind: 'habito', habit })} />
+            ))}
           </>
         ) : tab === 'tarefas' ? (
           <>
-            <div className="chips">
-              <button className={`chip ${taskFilter === 'todas' ? 'on' : ''}`} onClick={() => setTaskFilter('todas')}>Todas</button>
-              <button className={`chip ${taskFilter === 'fazer' ? 'on' : ''}`} onClick={() => setTaskFilter('fazer')}>A fazer</button>
-              <button className={`chip ${taskFilter === 'concluidas' ? 'on' : ''}`} onClick={() => setTaskFilter('concluidas')}>Concluídas</button>
+            <h1 className="page-title">Tarefas</h1>
+            <p className="page-sub">Tudo o que está no seu ritmo.</p>
+            <div className="segmented" role="tablist" aria-label="Filtrar tarefas">
+              <button type="button" className={taskFilter === 'todas' ? 'active' : ''} onClick={() => setTaskFilter('todas')}>Todas</button>
+              <button type="button" className={taskFilter === 'abertas' ? 'active' : ''} onClick={() => setTaskFilter('abertas')}>Abertas</button>
+              <button type="button" className={taskFilter === 'feitas' ? 'active' : ''} onClick={() => setTaskFilter('feitas')}>Concluídas</button>
             </div>
             {filteredTasks.length === 0 ? (
-              <p className="empty">Nada pendente por aqui…</p>
-            ) : sections ? sections.map((s) => (
-              <div key={s.key}>
-                <div className={`group-label ${s.overdue ? 'overdue' : ''}`}>{s.label}</div>
-                {s.items.map((t) => (
-                  <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                    onEdit={(task) => setTaskForm({ task })} onDelete={async (task) => { await api.deleteTask(task.id); setTasks((ts) => ts.filter((x) => x.id !== task.id)) }} />
-                ))}
-              </div>
-            )) : filteredTasks.map((t) => (
+              <p className="empty">{taskFilter === 'feitas' ? 'Nada concluído ainda.' : 'Nenhuma tarefa aberta. Bom trabalho.'}</p>
+            ) : filteredTasks.map((t) => (
               <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                onEdit={(task) => setTaskForm({ task })} onDelete={async (task) => { await api.deleteTask(task.id); setTasks((ts) => ts.filter((x) => x.id !== task.id)) }} />
+                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={deleteTaskById} showDelete />
             ))}
           </>
         ) : tab === 'habitos' ? (
           <>
-            <section className="section" style={{ marginTop: 8 }}>
-              <div className="section-head"><h2>Seus hábitos</h2><span>{habits.length} {habits.length === 1 ? 'hábito' : 'hábitos'}</span></div>
-              {habits.length === 0 ? (
-                <p className="empty">Nenhum hábito para hoje. Pequenas repetições, feitas com calma, viram resultado.</p>
-              ) : habits.map((h) => (
-                <HabitCard key={h.id} habit={h} checks={checks} today={today}
-                  onToggle={handleToggleCheck} onEdit={() => setHabitForm({ habit: h })} />
-              ))}
-            </section>
+            <h1 className="page-title">Hábitos</h1>
+            <p className="page-sub">Pequenos, todos os dias.</p>
+            <div className="section-head"><h2>Esta semana</h2><span>seg — dom</span></div>
+            {habits.length === 0 ? (
+              <p className="empty">Nenhum hábito ainda.<br />Toque no + para criar o primeiro.</p>
+            ) : habits.map((h) => (
+              <HabitRow key={h.id} habit={h} checks={checks} today={today} withWeek
+                onToggle={handleToggleCheck} onEdit={(habit) => setSheet({ kind: 'habito', habit })} />
+            ))}
           </>
         ) : (
           <>
-            <section className="section" style={{ marginTop: 8 }}>
+            <h1 className="page-title">Perfil</h1>
+            <div className="profile-head">
+              <div className="avatar lg" aria-hidden="true">{firstName.charAt(0).toUpperCase()}</div>
+              <div><b>{auth.name || 'Ivan'}</b><span>{auth.email || 'Explorar sem conta'}</span></div>
+            </div>
+            <div className="row">
+              <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
+              <ChevronRight className="chev" size={18} />
+            </div>
+            <div className="row">
+              <Bell size={22} /><span className="grow">Notificações</span><span className="value">Ativadas</span>
+              <ChevronRight className="chev" size={18} />
+            </div>
+            <div className="row">
+              <RefreshCw size={22} /><span className="grow">Sincronização</span>
+              <span className="value">{dbConfigured ? 'Google Planilhas' : 'Neste aparelho'}</span>
+              <ChevronRight className="chev" size={18} />
+            </div>
+            <button type="button" className="row danger" onClick={logout}>
+              <LogOut size={22} /><span className="grow">Sair</span>
+            </button>
+
+            <section className="section">
               <div className="section-head"><h2>Progresso</h2></div>
               <div className="metrics">
                 <div className="metric"><b>{doneTasks.length}</b><span>Tarefas concluídas</span></div>
@@ -410,19 +517,19 @@ export default function App() {
             <section className="section">
               <div className="section-head"><h2>Seus hábitos</h2></div>
               {habits.length === 0 ? (
-                <p className="empty">Nenhum hábito para hoje. Pequenas repetições, feitas com calma, viram resultado.</p>
+                <p className="empty">Nenhum hábito ainda.</p>
               ) : habits.map((h) => {
                 const streak = currentStreak(h, checks, today)
                 return (
                   <div className="row" key={h.id}>
-                    <div className="row-main">
-                      <div className="row-title">{h.name}</div>
-                      <div className="row-meta">
+                    <div className="task-main">
+                      <div className="task-title">{h.name}</div>
+                      <div className="task-meta">
                         {checksInLastDays(checks, h.id, 30, today)} check-ins nos últimos 30 dias
                         {streak > 0 && ` · ${streak} ${streak === 1 ? 'dia' : 'dias'} seguidos`}
                       </div>
                     </div>
-                    <span className="flame"><Flame /> {streak}</span>
+                    <span className="tag">{streak}</span>
                   </div>
                 )
               })}
@@ -438,29 +545,37 @@ export default function App() {
             </div>
           </>
         )}
-        {error && <p className="muted">{error}</p>}
       </main>
 
-      {tab !== 'ajustes' && (
-        <button className="fab" onClick={fabAction} aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}>
-          <Plus />
-        </button>
-      )}
-
-      <nav className="nav">
-        <button className={tab === 'inicio' ? 'on' : ''} onClick={() => setTab('inicio')}><Home />Início</button>
-        <button className={tab === 'tarefas' ? 'on' : ''} onClick={() => setTab('tarefas')}><ListChecks />Tarefas</button>
-        <button className={tab === 'habitos' ? 'on' : ''} onClick={() => setTab('habitos')}><Repeat />Hábitos</button>
-        <button className={tab === 'ajustes' ? 'on' : ''} onClick={() => setTab('ajustes')}><Settings />Ajustes</button>
+      <nav className="bottombar" aria-label="Navegação principal">
+        <div className="nav">
+          <button type="button" className={tab === 'hoje' ? 'active' : ''} onClick={() => setTab('hoje')}>
+            <Home size={24} strokeWidth={1.8} />Hoje
+          </button>
+          <button type="button" className={tab === 'tarefas' ? 'active' : ''} onClick={() => setTab('tarefas')}>
+            <ListChecks size={24} strokeWidth={1.8} />Tarefas
+          </button>
+          <div className="fab-slot">
+            <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
+              onClick={() => setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' })}>
+              <Plus />
+            </button>
+          </div>
+          <button type="button" className={tab === 'habitos' ? 'active' : ''} onClick={() => setTab('habitos')}>
+            <Repeat size={24} strokeWidth={1.8} />Hábitos
+          </button>
+          <button type="button" className={tab === 'perfil' ? 'active' : ''} onClick={() => setTab('perfil')}>
+            <CircleUserRound size={24} strokeWidth={1.8} />Perfil
+          </button>
+        </div>
       </nav>
 
-      {taskForm && (
-        <TaskForm initial={taskForm.task} today={today}
-          onClose={() => setTaskForm(null)} onSave={saveTask} />
-      )}
-      {habitForm && (
-        <HabitForm initial={habitForm.habit}
-          onClose={() => setHabitForm(null)} onSave={saveHabit} onDelete={deleteHabit} />
+      {sheet && (
+        <ItemSheet sheet={sheet} today={today}
+          onClose={() => setSheet(null)}
+          onSaveTask={saveTask} onSaveHabit={saveHabit}
+          onDeleteTask={() => { deleteTaskById(sheet.task.id); setSheet(null) }}
+          onDeleteHabit={deleteHabit} />
       )}
     </div>
   )
