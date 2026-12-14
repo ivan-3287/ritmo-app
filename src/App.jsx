@@ -9,6 +9,11 @@ import {
   shortDateStr, sortTasks, todayStr, weekdayOf
 } from './lib.js'
 import * as api from './api.js'
+import {
+  getSessionUser, onAuthChange, signOut as supabaseSignOut, getAccessToken,
+  signUp, signIn, signInWithGoogle, sendPasswordReset, updatePassword,
+  supabaseConfigured
+} from './auth.js'
 
 const AUTH_KEY = 'ritmo-auth-v1'
 const WEEKDAY_LABELS_MON_FIRST = ['S', 'T', 'Q', 'Q', 'S', 'S', 'D'] // Mon..Sun
@@ -32,22 +37,96 @@ function BrandMark() {
   )
 }
 
-/* ---------- Entrar / Criar conta (porta de entrada local; não há senha no servidor) ---------- */
+/* ---------- Entrar / Criar conta / Recuperar senha (Supabase Auth quando configurado) ---------- */
 function AuthView({ onEnter }) {
-  const [mode, setMode] = useState('entrar') // 'entrar' | 'criar'
+  const [mode, setMode] = useState('entrar') // 'entrar' | 'criar' | 'recuperar' | 'nova-senha'
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
+  const [pass2, setPass2] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [msg, setMsg] = useState('')
+  const [msgKind, setMsgKind] = useState('info')
+  const [busy, setBusy] = useState(false)
+  const real = supabaseConfigured
   const criar = mode === 'criar'
-  const canSubmit = email.trim() && pass.length >= 4 && (!criar || name.trim())
+  const recuperar = mode === 'recuperar'
+  const novaSenha = mode === 'nova-senha'
 
-  const submit = (e) => {
+  // O link de recuperação do Supabase abre o app com uma sessão de
+  // recuperação: trocamos para o formulário de nova senha.
+  useEffect(() => {
+    if (!real) return undefined
+    return onAuthChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') { setMode('nova-senha'); setMsg('') }
+    })
+  }, [real])
+
+  const say = (text, kind = 'info') => { setMsg(text); setMsgKind(kind) }
+  const canSubmit = novaSenha
+    ? pass.length >= 6 && pass === pass2
+    : recuperar
+      ? email.trim()
+      : email.trim() && pass.length >= 6 && (!criar || name.trim())
+
+  const submit = async (e) => {
     e.preventDefault()
-    if (!canSubmit) return
-    onEnter({ name: criar ? name.trim() : '', email: email.trim() })
+    if (!canSubmit || busy) return
+    if (!real) {
+      // Sem Supabase configurado: mantém a entrada local de antes.
+      onEnter({ name: criar ? name.trim() : '', email: email.trim() })
+      return
+    }
+    setBusy(true)
+    setMsg('')
+    try {
+      if (criar) {
+        const r = await signUp({ name: name.trim(), email: email.trim(), password: pass })
+        if (r.error) return say(r.error, 'error')
+        if (r.needsConfirmation) {
+          say('Conta criada. Enviamos um link de confirmação para o seu e-mail — clique nele para entrar.')
+          setMode('entrar')
+          return
+        }
+        const token = await getAccessToken()
+        onEnter(r.user, token)
+      } else if (recuperar) {
+        const r = await sendPasswordReset(email.trim())
+        if (r.error) return say(r.error, 'error')
+        say('Se existir uma conta com este e-mail, enviamos um link para criar uma nova senha. Verifique também a caixa de spam.')
+      } else if (novaSenha) {
+        const r = await updatePassword(pass)
+        if (r.error) return say(r.error, 'error')
+        const token = await getAccessToken()
+        onEnter(r.user, token)
+      } else {
+        const r = await signIn({ email: email.trim(), password: pass })
+        if (r.error) return say(r.error, 'error')
+        const token = await getAccessToken()
+        onEnter(r.user, token)
+      }
+    } finally {
+      setBusy(false)
+    }
   }
+
+  const google = async () => {
+    if (!real || busy) return
+    setBusy(true)
+    const r = await signInWithGoogle()
+    setBusy(false)
+    if (r?.error) say(r.error, 'error')
+    // Sucesso: o Google redireciona de volta e a sessão entra sozinha.
+  }
+
+  const title = criar ? 'Criar conta' : recuperar ? 'Recuperar senha' : novaSenha ? 'Nova senha' : 'Entrar'
+  const sub = criar
+    ? 'Comece a organizar seus hábitos e tarefas.'
+    : recuperar
+      ? 'Digite seu e-mail para enviarmos um link de recuperação.'
+      : novaSenha
+        ? 'Digite sua nova senha.'
+        : 'Organize sua rotina com calma.'
 
   return (
     <div className="auth">
@@ -56,9 +135,9 @@ function AuthView({ onEnter }) {
         <div className="name">Ritmo</div>
       </div>
 
-      <h1 className="auth-title">{criar ? 'Criar conta' : 'Entrar'}</h1>
-      <p className="auth-sub">{criar ? 'Comece a organizar seus hábitos e tarefas.' : 'Organize sua rotina com calma.'}</p>
-      {msg && <div className="auth-msg show" role="status">{msg}</div>}
+      <h1 className="auth-title">{title}</h1>
+      <p className="auth-sub">{sub}</p>
+      {msg && <div className={`auth-msg show ${msgKind === 'error' ? 'error' : ''}`} role="status">{msg}</div>}
 
       <form onSubmit={submit} noValidate>
         {criar && (
@@ -68,42 +147,80 @@ function AuthView({ onEnter }) {
               value={name} onChange={(e) => setName(e.target.value)} />
           </div>
         )}
-        <div className="field">
-          <label htmlFor="auth-email">E-mail</label>
-          <input className="input" id="auth-email" type="email" placeholder="seu@email.com" autoComplete="email"
-            value={email} onChange={(e) => setEmail(e.target.value)} />
-        </div>
-        <div className="field">
-          <div className="label-row">
-            <label htmlFor="auth-pass">Senha</label>
-            {!criar && (
-              <button type="button" className="link" onClick={() => setMsg('Digite seu e-mail acima e enviaremos um código de verificação para recuperar a senha.')}>
-                Esqueceu a senha?
+        {!novaSenha && (
+          <div className="field">
+            <label htmlFor="auth-email">E-mail</label>
+            <input className="input" id="auth-email" type="email" placeholder="seu@email.com" autoComplete="email"
+              value={email} onChange={(e) => setEmail(e.target.value)} />
+          </div>
+        )}
+        {!recuperar && (
+          <div className="field">
+            <div className="label-row">
+              <label htmlFor="auth-pass">{novaSenha ? 'Nova senha' : 'Senha'}</label>
+              {mode === 'entrar' && (
+                <button type="button" className="link" onClick={() => { setMode('recuperar'); setMsg('') }}>
+                  Esqueceu a senha?
+                </button>
+              )}
+            </div>
+            <div className="input-wrap">
+              <input className="input" id="auth-pass" type={showPass ? 'text' : 'password'}
+                placeholder={novaSenha || criar ? 'Mínimo de 6 caracteres' : '••••••••'}
+                autoComplete={criar ? 'new-password' : novaSenha ? 'new-password' : 'current-password'}
+                style={{ paddingRight: 52 }} value={pass} onChange={(e) => setPass(e.target.value)} />
+              <button type="button" className="eye" aria-label={showPass ? 'Ocultar senha' : 'Mostrar senha'}
+                onClick={() => setShowPass((s) => !s)}>
+                {showPass ? <EyeOff size={22} /> : <Eye size={22} />}
               </button>
-            )}
+            </div>
           </div>
-          <div className="input-wrap">
-            <input className="input" id="auth-pass" type={showPass ? 'text' : 'password'}
-              placeholder={criar ? 'Mínimo de 4 caracteres' : '••••••••'}
-              autoComplete={criar ? 'new-password' : 'current-password'}
-              style={{ paddingRight: 52 }} value={pass} onChange={(e) => setPass(e.target.value)} />
-            <button type="button" className="eye" aria-label={showPass ? 'Ocultar senha' : 'Mostrar senha'}
-              onClick={() => setShowPass((s) => !s)}>
-              {showPass ? <EyeOff size={22} /> : <Eye size={22} />}
-            </button>
+        )}
+        {novaSenha && (
+          <div className="field">
+            <label htmlFor="auth-pass2">Confirmar nova senha</label>
+            <input className="input" id="auth-pass2" type={showPass ? 'text' : 'password'}
+              placeholder="Repita a nova senha" autoComplete="new-password"
+              value={pass2} onChange={(e) => setPass2(e.target.value)} />
+            {pass && pass2 && pass !== pass2 && <p className="field-error">As senhas não são iguais.</p>}
           </div>
-        </div>
-        <button type="submit" className="btn-primary" disabled={!canSubmit}>{criar ? 'Criar conta' : 'Entrar'}</button>
-        <button type="button" className="btn-secondary" onClick={() => onEnter({ name: '', email: '' })}>
-          Explorar sem conta
+        )}
+        <button type="submit" className="btn-primary" disabled={!canSubmit || busy}>
+          {busy ? 'Aguarde…' : criar ? 'Criar conta' : recuperar ? 'Enviar link' : novaSenha ? 'Salvar nova senha' : 'Entrar'}
         </button>
+        {real && !recuperar && !novaSenha && (
+          <>
+            <div className="divider"><span>ou</span></div>
+            <button type="button" className="btn-google" onClick={google} disabled={busy}>
+              <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.5 6.1 29.5 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z" /><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.5 6.1 29.5 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" /><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z" /><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z" /></svg>
+              Entrar com Google
+            </button>
+          </>
+        )}
+        {!real && (
+          <button type="button" className="btn-secondary" onClick={() => onEnter({ name: '', email: '' })}>
+            Explorar sem conta
+          </button>
+        )}
       </form>
 
       <p className="auth-foot">
-        {criar ? 'Já tem uma conta?' : 'Ainda não tem conta?'}{' '}
-        <button type="button" onClick={() => { setMode(criar ? 'entrar' : 'criar'); setMsg('') }}>
-          {criar ? 'Entrar' : 'Criar conta'}
-        </button>
+        {recuperar || novaSenha ? (
+          <>
+            Lembrou a senha?{' '}
+            <button type="button" onClick={() => { setMode('entrar'); setMsg('') }}>Voltar para o login</button>
+          </>
+        ) : criar ? (
+          <>
+            Já tem uma conta?{' '}
+            <button type="button" onClick={() => { setMode('entrar'); setMsg('') }}>Entrar</button>
+          </>
+        ) : (
+          <>
+            Ainda não tem conta?{' '}
+            <button type="button" onClick={() => { setMode('criar'); setMsg('') }}>Criar conta</button>
+          </>
+        )}
       </p>
     </div>
   )
@@ -293,15 +410,49 @@ export default function App() {
     setDbConfigured(data.configured)
     setLoading(false)
   }
-  useEffect(() => { reload() }, [])
+  // Sessão real (Supabase) quando configurado; senão, entrada local de antes.
+  useEffect(() => {
+    let unsub = () => {}
+    ;(async () => {
+      const { user, session } = await getSessionUser()
+      if (user) {
+        const token = session?.access_token || (await getAccessToken())
+        api.setAuthContext({ userId: user.id, token })
+        setAuth(user)
+      } else if (!supabaseConfigured) {
+        const local = loadAuth()
+        if (local) setAuth(local)
+      }
+      unsub = onAuthChange(async (event, u, sess) => {
+        if (event === 'SIGNED_IN' && u) {
+          api.setAuthContext({ userId: u.id, token: sess?.access_token })
+          setAuth(u)
+          setTab('hoje')
+          await reload()
+        } else if (event === 'SIGNED_OUT') {
+          api.setAuthContext({})
+          setAuth(null)
+        }
+      })
+      await reload()
+    })()
+    return () => unsub()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  const enter = (info) => {
-    const value = { name: info.name || 'Ivan', email: info.email || '' }
-    try { localStorage.setItem(AUTH_KEY, JSON.stringify(value)) } catch { /* sem armazenamento */ }
+  const enter = async (info, token) => {
+    const value = { id: info.id || null, name: info.name || 'Ivan', email: info.email || '' }
+    if (!supabaseConfigured) {
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify(value)) } catch { /* sem armazenamento */ }
+    }
+    api.setAuthContext({ userId: value.id, token: token || null })
     setAuth(value)
     setTab('hoje')
+    await reload()
   }
-  const logout = () => {
+  const logout = async () => {
+    if (supabaseConfigured) await supabaseSignOut()
+    api.setAuthContext({})
     try { localStorage.removeItem(AUTH_KEY) } catch { /* sem armazenamento */ }
     setAuth(null)
   }

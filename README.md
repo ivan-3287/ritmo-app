@@ -18,9 +18,9 @@ com o cabeçalho na linha 1:
 
 | Aba | Colunas |
 | --- | --- |
-| `Tarefas` | `id`, `title`, `notes`, `due_date`, `done`, `done_at`, `created_at` |
-| `Hábitos` | `id`, `name`, `weekdays`, `created_at` |
-| `Check-ins` | `id`, `habit_id`, `date`, `created_at` |
+| `Tarefas` | `id`, `title`, `notes`, `due_date`, `done`, `done_at`, `created_at`, `user_id` |
+| `Hábitos` | `id`, `name`, `weekdays`, `created_at`, `user_id` |
+| `Check-ins` | `id`, `habit_id`, `date`, `created_at`, `user_id` |
 
 - `due_date` e `date` usam o formato `AAAA-MM-DD`.
 - `done` é `TRUE`/`FALSE`.
@@ -55,6 +55,44 @@ funcionando, mas os dados ficam salvos apenas neste aparelho
 “Planilha Google (sincronizado)” ou “neste aparelho”.
 
 Nunca commite a chave privada nem o arquivo `.env`.
+
+## Login de verdade (Supabase Auth)
+
+O app usa o **Supabase Auth** para conta de verdade: criar conta com
+e-mail e senha, entrar com e-mail e senha, entrar com Google e redefinir
+senha por e-mail. As senhas ficam criptografadas no Supabase e **nunca**
+vão para a planilha. Depois do login, cada usuário só vê as suas
+tarefas e hábitos: as funções em `api/` verificam o token do Supabase
+e filtram/escrevem com a coluna `user_id` (Tarefas col. H, Hábitos
+col. E, Check-ins col. E). Linhas criadas antes do login não têm
+`user_id` e continuam visíveis para o usuário autenticado, passando a
+carregar o id dele na primeira edição.
+
+Para ligar o login, uma vez (o projeto Supabase ainda precisa ser criado):
+
+1. Em [supabase.com](https://supabase.com), crie um projeto (ex.:
+   `ritmo`) e anote a **Project URL** e a **anon key** em
+   Project Settings → API.
+2. Em Authentication → Providers, ative **Email** e **Google**. Para o
+   Google, crie as credenciais OAuth no Google Cloud Console (mesmo
+   projeto `Ritmo` do Google Sheets serve) e cole Client ID e Client
+   Secret no Supabase. Em Authentication → URL Configuration, deixe o
+   **Site URL** como `https://ritmo-app-ivan-6a46.vercel.app` e adicione
+   essa URL (e `http://localhost:5173` para testar local) em
+   **Redirect URLs**.
+3. Na **Vercel**, em Project Settings → Environment Variables, configure
+   (Production e Preview) com os mesmos valores do passo 1:
+   `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SUPABASE_URL` e
+   `SUPABASE_ANON_KEY`. Depois, faça um redeploy.
+4. Na planilha, adicione o cabeçalho `user_id` na linha 1: coluna H da
+   aba `Tarefas`, coluna E das abas `Hábitos` e `Check-ins`. As linhas
+   antigas podem ficar com essa célula vazia.
+
+**Enquanto essas variáveis não existirem, o app mantém a entrada local
+de antes** (nome/e-mail no aparelho, botão “Explorar sem conta”) e as
+APIs não exigem login — é o que permite o Ritmo continuar funcionando
+até o projeto Supabase existir. Assim que as variáveis entram, o login
+de verdade passa a valer e o “Explorar sem conta” some.
 
 ## Rodar localmente
 

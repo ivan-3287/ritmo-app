@@ -2,16 +2,32 @@
 // Tries the Vercel serverless API (Google Sheets). When the API reports
 // not configured (501 {configured:false}), falls back transparently to
 // localStorage so the app works immediately on the device.
+// Quando há login real (Supabase), o access_token vai no header
+// Authorization e o armazenamento local passa a ser por usuário.
 import { newId } from './lib.js'
 
-const LOCAL_KEY = 'ritmo-local-v1'
+const LOCAL_KEY_BASE = 'ritmo-local-v1'
 
 let configured = false
+let authToken = null
+let authUserId = null
+
 export function isSheetsConfigured() { return configured }
+
+// Chamado pelo App quando o usuário entra/sai. Sem login, userId é null
+// e o comportamento local de antes é mantido.
+export function setAuthContext({ userId, token } = {}) {
+  authUserId = userId || null
+  authToken = token || null
+}
+
+function localKey() {
+  return authUserId ? `${LOCAL_KEY_BASE}-${authUserId}` : LOCAL_KEY_BASE
+}
 
 function loadLocal() {
   try {
-    const raw = localStorage.getItem(LOCAL_KEY)
+    const raw = localStorage.getItem(localKey())
     if (!raw) return { tasks: [], habits: [], checks: [] }
     const parsed = JSON.parse(raw)
     return {
@@ -25,15 +41,24 @@ function loadLocal() {
 }
 
 function saveLocal(data) {
-  try { localStorage.setItem(LOCAL_KEY, JSON.stringify(data)) } catch { /* storage full/blocked */ }
+  try { localStorage.setItem(localKey(), JSON.stringify(data)) } catch { /* storage full/blocked */ }
 }
 
 async function apiJson(path, options) {
   const res = await fetch(path, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) }
+    headers: {
+      'Content-Type': 'application/json',
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(options?.headers || {})
+    }
   })
   const body = await res.json().catch(() => ({}))
+  if (res.status === 401) {
+    const err = new Error(body.error || 'Login necessário')
+    err.unauthorized = true
+    throw err
+  }
   if (res.status === 501 && body.configured === false) {
     configured = false
     const err = new Error('not-configured')
@@ -50,6 +75,10 @@ export async function loadAll() {
     configured = data.configured !== false
     return { tasks: data.tasks || [], habits: data.habits || [], checks: data.checks || [], configured }
   } catch (e) {
+    if (e.unauthorized) {
+      configured = false
+      return { tasks: [], habits: [], checks: [], configured: true, unauthorized: true }
+    }
     if (e.notConfigured) {
       configured = false
       return { ...loadLocal(), configured: false }
