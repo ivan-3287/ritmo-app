@@ -4,7 +4,7 @@
 // Planilha nem pelo código do Ritmo: ficam criptografadas no Supabase.
 // Quando o Supabase não está configurado, cada função devolve
 // { notConfigured: true } e o App usa a entrada local de antes.
-import { getSupabase, supabaseConfigured, markPasswordRecovery, clearPasswordRecovery } from './supabase.js'
+import { getSupabase, supabaseConfigured, markPasswordRecovery, clearPasswordRecovery, markResetRequested, clearResetRequested } from './supabase.js'
 
 // Reexportado para o App: o sinal de recuperação pendente.
 export { isPasswordRecoveryPending, clearPasswordRecovery } from './supabase.js'
@@ -84,6 +84,7 @@ export async function signUp({ name, email, password }) {
 export async function signIn({ email, password }) {
   const sb = getSupabase()
   if (!sb) return { notConfigured: true }
+  clearResetRequested()
   const { data, error } = await sb.auth.signInWithPassword({ email, password })
   if (error) return { error: ptError(error) }
   return { user: toUser(data.user), session: data.session || null }
@@ -92,6 +93,7 @@ export async function signIn({ email, password }) {
 export async function signInWithGoogle() {
   const sb = getSupabase()
   if (!sb) return { notConfigured: true }
+  clearResetRequested()
   const { error } = await sb.auth.signInWithOAuth({
     provider: 'google',
     options: { redirectTo: window.location.origin }
@@ -103,6 +105,11 @@ export async function signInWithGoogle() {
 export async function sendPasswordReset(email) {
   const sb = getSupabase()
   if (!sb) return { notConfigured: true }
+  // Marca o pedido neste navegador: se o link voltar com `?code=` (fluxo
+  // PKCE), é assim que o app distingue a recuperação do login com Google.
+  // O redirectTo continua sendo a origem (já cadastrada no Supabase); o
+  // fluxo implícito faz o link voltar com `#type=recovery` no hash.
+  markResetRequested()
   const { error } = await sb.auth.resetPasswordForEmail(email, {
     redirectTo: window.location.origin
   })
@@ -117,14 +124,21 @@ export async function updatePassword(password) {
   if (error) return { error: ptError(error) }
   // Senha nova salva: a recuperação terminou, então o usuário pode entrar.
   clearPasswordRecovery()
+  clearResetRequested()
   return { user: toUser(data.user) }
 }
 
 // Aplica um link de recuperação colado pelo usuário (caso do APK WebView:
 // o link do e-mail abre no Chrome externo, e não dentro do app). Extrai os
 // dados da URL e estabelece a sessão de recuperação no cliente do app, sem
-// precisar abrir o link no navegador do app. Aceita tanto o fluxo implícito
-// (#access_token=...&type=recovery) quanto o PKCE (?code=...).
+// precisar abrir o link no navegador do app. Aceita os três formatos reais:
+// 1) o link CRU do e-mail (https://<projeto>.supabase.co/auth/v1/verify?
+//    token=...&type=recovery&redirect_to=...) — verificado com verifyOtp;
+// 2) o link já redirecionado no fluxo PKCE (?code=...);
+// 3) o link já redirecionado no fluxo implícito (#access_token=...&type=recovery).
+// O formato 1 é o que o usuário realmente copia do e-mail: antes desta
+// correção ele caía no erro "não encontrei os dados de recuperação", porque
+// não tem nem ?code= nem hash.
 export async function applyRecoveryLink(rawUrl) {
   const sb = getSupabase()
   if (!sb) return { notConfigured: true }
@@ -133,6 +147,13 @@ export async function applyRecoveryLink(rawUrl) {
     url = new URL(String(rawUrl || '').trim())
   } catch {
     return { error: 'Cole o link completo recebido por e-mail.' }
+  }
+  const token = url.searchParams.get('token') || url.searchParams.get('token_hash')
+  if (token && url.searchParams.get('type') === 'recovery') {
+    const { data, error } = await sb.auth.verifyOtp({ token_hash: token, type: 'recovery' })
+    if (error) return { error: ptError(error) }
+    markPasswordRecovery()
+    return { user: toUser(data.session?.user) }
   }
   const code = url.searchParams.get('code')
   if (code) {
@@ -159,5 +180,7 @@ export async function applyRecoveryLink(rawUrl) {
 export async function signOut() {
   const sb = getSupabase()
   if (sb) await sb.auth.signOut()
+  clearPasswordRecovery()
+  clearResetRequested()
   return { ok: true }
 }

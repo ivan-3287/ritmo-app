@@ -500,14 +500,20 @@ export default function App() {
     const handleAuth = async (event, u, sess) => {
       // Sessão de recuperação NÃO é login: o usuário ainda precisa trocar a
       // senha. Mantém a tela de login (que abre no formulário de nova senha)
-      // e não entra no app, não carrega dados nem troca de aba.
+      // e não entra no app, não carrega dados nem troca de aba. INITIAL_SESSION
+      // é o evento da sessão já gravada ao abrir a página — sem tratá-lo, uma
+      // recuperação que chegou antes da assinatura entrava direto no app.
       if (event === 'PASSWORD_RECOVERY') {
         api.setAuthContext({})
         setAuth(null)
         return
       }
-      if (event === 'SIGNED_IN' && u) {
-        if (isPasswordRecoveryPending()) return
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && u) {
+        if (isPasswordRecoveryPending()) {
+          api.setAuthContext({})
+          setAuth(null)
+          return
+        }
         api.setAuthContext({ userId: u.id, token: sess?.access_token })
         setAuth(u)
         setTab('hoje')
@@ -519,6 +525,14 @@ export default function App() {
     }
     ;(async () => {
       unsub = onAuthChange(handleAuth)
+      // Uma sessão de recuperação pendente nunca entra no app — nem com uma
+      // entrada local antiga salva no aparelho (loadAuth). Sem este setAuth
+      // explícito, o App renderizava o Início direto e o AuthView (com o
+      // formulário de nova senha) nem chegava a montar.
+      if (isPasswordRecoveryPending()) {
+        api.setAuthContext({})
+        setAuth(null)
+      }
       const { user, session } = await getSessionUser()
       // Na carga inicial, uma sessão de recuperação também não entra no app:
       // o AuthView abre no formulário de nova senha (o sinal persistente
@@ -644,7 +658,9 @@ export default function App() {
     return sortTasks(tasks)
   }, [taskFilter, tasks, openTasks, doneTasks])
 
-  if (!auth) {
+  // Com recuperação pendente, mostra sempre a tela de login (que abre no
+  // formulário de nova senha), mesmo que exista uma entrada local antiga.
+  if (!auth || isPasswordRecoveryPending()) {
     return (
       <div className="app">
         <AuthView onEnter={enter} />
