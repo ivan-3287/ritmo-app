@@ -6,7 +6,7 @@ import {
 import {
   addDaysStr, bestStreak, checksInLastDays, currentStreak, dueLabel,
   frequencyLabel, isChecked, isOverdue, longDateStr, parseWeekdays,
-  shortDateStr, sortTasks, todayStr, weekdayOf
+  shortDateStr, sortTasks, todayStr, TZ, weekdayOf
 } from './lib.js'
 import * as api from './api.js'
 import {
@@ -249,6 +249,30 @@ function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
   )
 }
 
+/* ---------- Linha só de leitura (Início: visão geral, sem ação) ---------- */
+function TodayTaskRow({ task, today }) {
+  const overdue = isOverdue(task, today)
+  return (
+    <div className={`task ${task.done ? 'done' : ''}`}>
+      <div className="task-main">
+        <div className="task-title">{task.title}</div>
+        <div className="task-meta">
+          {overdue && <span className="tag strong">Atrasada</span>}
+          <span>{dueLabel(task.due_date, today)}</span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/* Data local (America/Sao_Paulo) em que uma tarefa foi concluída. */
+function doneLocalDate(iso) {
+  if (!iso) return ''
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(new Date(iso))
+}
+
 function HabitRow({ habit, checks, today, onToggle, onEdit, withWeek }) {
   const weekdays = parseWeekdays(habit.weekdays)
   const streak = currentStreak(habit, checks, today)
@@ -467,9 +491,18 @@ export default function App() {
     () => habitsToday.filter((h) => isChecked(checks, h.id, today)).length,
     [habitsToday, checks, today]
   )
-  const focusTasks = useMemo(() => sortTasks(openTasks).slice(0, 3), [openTasks])
-  const totalToday = tasks.length + habitsToday.length
-  const doneToday = doneTasks.length + habitsDoneToday
+  // Início é só visão geral: o "hoje" são as tarefas com data de hoje, as
+  // atrasadas ainda abertas e as concluídas hoje; os hábitos são os da
+  // agenda de hoje. Concluir, criar e editar vivem nas abas Tarefas e Hábitos.
+  const todayTasks = useMemo(() => sortTasks(tasks.filter((t) =>
+    t.due_date === today || isOverdue(t, today) || doneLocalDate(t.done_at) === today
+  )), [tasks, today])
+  const doneTasksToday = useMemo(() => todayTasks.filter((t) => t.done).length, [todayTasks])
+  const remainingTasksToday = todayTasks.length - doneTasksToday
+  const remainingHabitsToday = habitsToday.length - habitsDoneToday
+  const totalToday = todayTasks.length + habitsToday.length
+  const doneToday = doneTasksToday + habitsDoneToday
+  const remainingToday = totalToday - doneToday
   const pct = totalToday ? Math.round((doneToday / totalToday) * 100) : 0
 
   const bestOverallStreak = useMemo(
@@ -551,7 +584,6 @@ export default function App() {
   const greeting = hour < 12 ? 'Bom dia' : hour < 18 ? 'Boa tarde' : 'Boa noite'
   const dateLabel = longDateStr()
   const dateLabelCap = dateLabel.charAt(0).toUpperCase() + dateLabel.slice(1)
-  const openCount = openTasks.length
 
   return (
     <div className="app">
@@ -566,32 +598,35 @@ export default function App() {
             </div>
             <h1 className="hello">{greeting}, {firstName}</h1>
             <p className="hello-sub">
-              {openCount === 0 ? 'Tudo concluído por hoje. Aproveite o resto do dia.'
-                : openCount === 1 ? 'Falta 1 tarefa para fechar o dia.'
-                : `Você tem ${openCount} tarefas abertas hoje.`}
+              {remainingToday === 0 ? 'Tudo concluído por hoje. Aproveite o resto do dia.'
+                : remainingToday === 1 ? 'Falta 1 coisa para hoje.'
+                : `Faltam ${remainingToday} coisas para hoje.`}
             </p>
 
-            <div className="metrics" aria-label="Resumo do dia">
-              <div className="metric"><b>{doneTasks.length}/{tasks.length}</b><span>tarefas</span></div>
-              <div className="metric"><b>{habitsDoneToday}/{habitsToday.length}</b><span>hábitos</span></div>
-              <div className="metric"><b>{pct}%</b><span>do dia</span></div>
-            </div>
             <div className="progress" aria-hidden="true"><i style={{ width: `${pct}%` }} /></div>
+            <p className="overview-note">
+              {totalToday === 0 ? 'Nada agendado para hoje.' : `${doneToday} de ${totalToday} concluídos hoje`}
+            </p>
 
-            <div className="section-head"><h2>Foco do dia</h2><span>{doneTasks.length} de {tasks.length} feitas</span></div>
-            {focusTasks.length === 0 ? (
-              <p className="empty">Nenhuma tarefa por aqui.<br />Toque no + para adicionar a primeira.</p>
-            ) : focusTasks.map((t) => (
-              <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={deleteTaskById} />
-            ))}
+            <div className="section-head"><h2>Resumo de hoje</h2></div>
+            <div className="row">
+              <span className="grow">Tarefas</span>
+              <span className="value">
+                {todayTasks.length === 0 ? 'Nenhuma para hoje' : `${doneTasksToday} de ${todayTasks.length} · faltam ${remainingTasksToday}`}
+              </span>
+            </div>
+            <div className="row">
+              <span className="grow">Hábitos</span>
+              <span className="value">
+                {habitsToday.length === 0 ? 'Nenhum para hoje' : `${habitsDoneToday} de ${habitsToday.length} · faltam ${remainingHabitsToday}`}
+              </span>
+            </div>
 
-            <div className="section-head"><h2>Hábitos de hoje</h2><span>{habitsDoneToday} de {habitsToday.length} feitos</span></div>
-            {habitsToday.length === 0 ? (
-              <p className="empty">Nenhum hábito para hoje.</p>
-            ) : habitsToday.map((h) => (
-              <HabitRow key={h.id} habit={h} checks={checks} today={today}
-                onToggle={handleToggleCheck} onEdit={(habit) => setSheet({ kind: 'habito', habit })} />
+            <div className="section-head"><h2>Tarefas de hoje</h2><span>{doneTasksToday} de {todayTasks.length} feitas</span></div>
+            {todayTasks.length === 0 ? (
+              <p className="empty">Nenhuma tarefa para hoje.</p>
+            ) : todayTasks.map((t) => (
+              <TodayTaskRow key={t.id} task={t} today={today} />
             ))}
           </>
         ) : tab === 'tarefas' ? (
@@ -706,12 +741,14 @@ export default function App() {
           <button type="button" className={tab === 'tarefas' ? 'active' : ''} onClick={() => setTab('tarefas')}>
             <ListChecks size={24} strokeWidth={1.8} />Tarefas
           </button>
-          <div className="fab-slot">
-            <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
-              onClick={() => setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' })}>
-              <Plus />
-            </button>
-          </div>
+          {tab !== 'hoje' && (
+            <div className="fab-slot">
+              <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
+                onClick={() => setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' })}>
+                <Plus />
+              </button>
+            </div>
+          )}
           <button type="button" className={tab === 'habitos' ? 'active' : ''} onClick={() => setTab('habitos')}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
           </button>
