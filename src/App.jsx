@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bell, Check, CircleUserRound, Contrast, Eye, EyeOff,
-  Home, ListChecks, LogOut, Plus, RefreshCw, Repeat, Trash2, X
+  Bell, Camera, Check, ChevronLeft, CircleUserRound, Contrast, Eye, EyeOff,
+  Home, ListChecks, LogOut, Pencil, Plus, RefreshCw, Repeat, Trash2, X
 } from 'lucide-react'
 import {
-  addDaysStr, bestStreak, checksInLastDays, currentStreak, dueLabel,
-  frequencyLabel, isChecked, isOverdue, longDateStr, parseWeekdays,
+  addDaysStr, bestStreak, CATEGORIES, checksInLastDays, currentStreak, dueLabel,
+  frequencyLabel, habitFrequencyLabel, habitRepeat, isChecked, isHabitScheduled, isOverdue,
+  longDateStr, newId, parseSubtasks, parseWeekdays, PRIORITIES, priorityLabel,
   shortDateStr, sortTasks, todayStr, TZ, weekdayOf
 } from './lib.js'
 import * as api from './api.js'
 import {
-  getSessionUser, onAuthChange, signOut as supabaseSignOut, getAccessToken,
-  signUp, signIn, signInWithGoogle, sendPasswordReset, updatePassword,
+  avatarUrlFor, getSessionUser, onAuthChange, signOut as supabaseSignOut, getAccessToken,
+  removeAvatar, signUp, signIn, signInWithGoogle, sendPasswordReset, updateAvatar, updatePassword,
   applyRecoveryLink, supabaseConfigured, isPasswordRecoveryPending,
   clearPasswordRecovery
 } from './auth.js'
@@ -306,7 +307,12 @@ function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
         <div className={`task-title ${task.done ? 'done' : ''}`}>{task.title}</div>
         <div className="task-meta">
           {overdue && <span className="tag strong">Atrasada</span>}
+          <span className={`tag prio-${task.priority || 'media'}`}>{priorityLabel(task.priority)}</span>
+          {task.category && <span className="tag">{task.category}</span>}
           <span>{dueLabel(task.due_date, today)}</span>
+          {(task.subtasks || []).length > 0 && (
+            <span>{(task.subtasks || []).filter((s) => s.done).length}/{(task.subtasks || []).length}</span>
+          )}
         </div>
       </button>
       {showDelete && (
@@ -321,17 +327,19 @@ function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
 }
 
 /* ---------- Linha só de leitura (Início: visão geral, sem ação) ---------- */
-function TodayTaskRow({ task, today }) {
+function TodayTaskRow({ task, today, onOpen }) {
   const overdue = isOverdue(task, today)
   return (
     <div className={`task ${task.done ? 'done' : ''}`}>
-      <div className="task-main">
+      <button className="task-main" onClick={() => onOpen(task)}>
         <div className="task-title">{task.title}</div>
         <div className="task-meta">
           {overdue && <span className="tag strong">Atrasada</span>}
+          <span className={`tag prio-${task.priority || 'media'}`}>{priorityLabel(task.priority)}</span>
+          {task.category && <span className="tag">{task.category}</span>}
           <span>{dueLabel(task.due_date, today)}</span>
         </div>
-      </div>
+      </button>
     </div>
   )
 }
@@ -359,7 +367,7 @@ function HabitRow({ habit, checks, today, onToggle, onEdit, withWeek }) {
       <button className="habit-main" onClick={() => onEdit(habit)}>
         <div className="habit-name">{habit.name}</div>
         <div className="habit-meta">
-          {frequencyLabel(weekdays)}
+          {habitFrequencyLabel(habit)}
           {streak > 0 && <span> · {streak} {streak === 1 ? 'dia' : 'dias'} seguidos</span>}
         </div>
       </button>
@@ -383,6 +391,13 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
   const [notes, setNotes] = useState(editingTask?.notes || '')
   const [due, setDue] = useState(editingTask ? (editingTask.due_date || '') : today)
   const [weekdays, setWeekdays] = useState(editingHabit ? parseWeekdays(editingHabit.weekdays) : [0, 1, 2, 3, 4, 5, 6])
+  const [priority, setPriority] = useState(editingTask?.priority || 'media')
+  const [category, setCategory] = useState(editingTask?.category || 'Pessoal')
+  // Frequência do hábito: 'todos' (todos os dias), 'dias' (dias da semana)
+  // ou 'cada' (a cada X dias, a partir de hoje ou da criação).
+  const initialRep = editingHabit ? habitRepeat(editingHabit) : { type: 'weekdays', interval: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }
+  const [freqMode, setFreqMode] = useState(initialRep.type === 'every' ? 'cada' : (initialRep.weekdays.length === 7 ? 'todos' : 'dias'))
+  const [interval, setInterval] = useState(initialRep.interval || 2)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -398,6 +413,9 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
   const initialWeekdays = editingHabit ? parseWeekdays(editingHabit.weekdays) : [0, 1, 2, 3, 4, 5, 6]
   const dirty = title !== initialTitle || notes !== initialNotes || due !== initialDue
     || JSON.stringify([...weekdays].sort()) !== JSON.stringify([...initialWeekdays].sort())
+    || priority !== (editingTask?.priority || 'media') || category !== (editingTask?.category || 'Pessoal')
+    || freqMode !== (initialRep.type === 'every' ? 'cada' : (initialRep.weekdays.length === 7 ? 'todos' : 'dias'))
+    || interval !== (initialRep.interval || 2)
 
   // Botão voltar do Android fecha a folha, como num app nativo — em vez de
   // sair do app. A folha empilha um estado no histórico ao abrir; o voltar
@@ -435,8 +453,15 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
     setSaving(true)
     setError('')
     try {
-      if (isTask) await onSaveTask({ title: title.trim(), notes: notes.trim(), due_date: due || null })
-      else await onSaveHabit({ name: title.trim(), weekdays })
+      if (isTask) await onSaveTask({ title: title.trim(), notes: notes.trim(), due_date: due || null, priority, category })
+      else {
+        const mode = freqMode === 'cada'
+          ? { repeat_type: 'every', repeat_interval: interval, repeat_start: editingHabit?.repeat_start || today, weekdays: parseWeekdays(editingHabit?.weekdays) }
+          : freqMode === 'todos'
+            ? { repeat_type: 'weekdays', repeat_interval: 1, weekdays: [0, 1, 2, 3, 4, 5, 6] }
+            : { repeat_type: 'weekdays', repeat_interval: 1, weekdays }
+        await onSaveHabit({ name: title.trim(), ...mode })
+      }
     } catch {
       // A folha fica aberta e mostra o motivo, em vez de fechar como se
       // tivesse salvo ou de não acontecer nada.
@@ -498,6 +523,22 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
         {isTask ? (
           <>
             <div className="field">
+              <label>Prioridade</label>
+              <div className="chips">
+                {PRIORITIES.map((p) => (
+                  <button key={p.id} type="button" className={`chip ${priority === p.id ? 'active' : ''}`} onClick={() => setPriority(p.id)}>{p.label}</button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <label>Categoria</label>
+              <div className="chips">
+                {CATEGORIES.map((c) => (
+                  <button key={c} type="button" className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c}</button>
+                ))}
+              </div>
+            </div>
+            <div className="field">
               <label>Data</label>
               <div className="chips">
                 <button type="button" className={`chip ${due === today ? 'active' : ''}`} onClick={() => setDue(today)}>Hoje</button>
@@ -515,18 +556,36 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
           </>
         ) : (
           <div className="field">
-            <label>Dias da semana</label>
-            <div className="week-picker">
-              {WEEKDAY_NUMS_MON_FIRST.map((n, i) => (
-                <button key={n} type="button" className={weekdays.includes(n) ? 'on' : ''} onClick={() => toggleDay(n)} aria-label={WEEKDAY_NAMES_MON_FIRST[i]}>
-                  {WEEKDAY_LABELS_MON_FIRST[i]}
-                </button>
-              ))}
+            <label>Com que frequência repetir?</label>
+            <div className="chips">
+              <button type="button" className={`chip ${freqMode === 'todos' ? 'active' : ''}`} onClick={() => setFreqMode('todos')}>Todos os dias</button>
+              <button type="button" className={`chip ${freqMode === 'dias' ? 'active' : ''}`} onClick={() => setFreqMode('dias')}>Dias da semana</button>
+              <button type="button" className={`chip ${freqMode === 'cada' ? 'active' : ''}`} onClick={() => setFreqMode('cada')}>A cada X dias</button>
             </div>
-            <div className="chips" style={{ marginTop: 12 }}>
-              <button type="button" className="chip" onClick={() => setWeekdays([0, 1, 2, 3, 4, 5, 6])}>Todos os dias</button>
-              <button type="button" className="chip" onClick={() => setWeekdays([1, 2, 3, 4, 5])}>Dias úteis</button>
-            </div>
+            {freqMode === 'dias' && (
+              <>
+                <div className="week-picker" style={{ marginTop: 12 }}>
+                  {WEEKDAY_NUMS_MON_FIRST.map((n, i) => (
+                    <button key={n} type="button" className={weekdays.includes(n) ? 'on' : ''} onClick={() => toggleDay(n)} aria-label={WEEKDAY_NAMES_MON_FIRST[i]}>
+                      {WEEKDAY_LABELS_MON_FIRST[i]}
+                    </button>
+                  ))}
+                </div>
+                <div className="chips" style={{ marginTop: 12 }}>
+                  <button type="button" className="chip" onClick={() => setWeekdays([0, 1, 2, 3, 4, 5, 6])}>Todos os dias</button>
+                  <button type="button" className="chip" onClick={() => setWeekdays([1, 2, 3, 4, 5])}>Dias úteis</button>
+                </div>
+              </>
+            )}
+            {freqMode === 'cada' && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
+                <span style={{ fontSize: 14 }}>A cada</span>
+                <input className="input" type="number" min="2" max="30" value={interval}
+                  onChange={(e) => setInterval(Math.max(2, Math.min(30, parseInt(e.target.value, 10) || 2)))}
+                  style={{ width: 76, textAlign: 'center' }} aria-label="A cada quantos dias" />
+                <span style={{ fontSize: 14 }}>dias</span>
+              </div>
+            )}
           </div>
         )}
 
@@ -560,6 +619,120 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
   )
 }
 
+/* ---------- Avatar: foto ou inicial ---------- */
+function AvatarView({ url, name, size, onClick, large }) {
+  if (url) {
+    return <img className={`avatar-img${large ? ' lg' : ''}`} src={url} alt={name || 'Foto de perfil'} onClick={onClick}
+      style={size ? { width: size, height: size } : undefined} />
+  }
+  return (
+    <div className={`avatar${large ? ' lg' : ''}`} aria-hidden="true" onClick={onClick}
+      style={size ? { width: size, height: size } : undefined}>
+      {(name || 'I').charAt(0).toUpperCase()}
+    </div>
+  )
+}
+
+/* ---------- Tela de visualização da tarefa ---------- */
+function TaskDetail({ task, today, onClose, onToggle, onEdit, onDelete, onSubtasks }) {
+  const [doneDate, setDoneDate] = useState(task.done_at ? task.done_at.slice(0, 10) : today)
+  const [newSub, setNewSub] = useState('')
+  const [busy, setBusy] = useState(false)
+  const subs = parseSubtasks(task.subtasks)
+  const doneCount = subs.filter((s) => s.done).length
+  const toggle = async () => {
+    setBusy(true)
+    try { await onToggle(task, task.done ? undefined : doneDate) } finally { setBusy(false) }
+  }
+  const changeSubs = async (next) => { await onSubtasks(task, next) }
+  const addSub = async () => {
+    if (!newSub.trim()) return
+    const next = [...subs, { id: newId(), title: newSub.trim(), done: false }]
+    setNewSub('')
+    await changeSubs(next)
+  }
+  return (
+    <div className="detail">
+      <div className="detail-head">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Voltar"><ChevronLeft size={22} /></button>
+        <button type="button" className="icon-btn" onClick={onEdit} aria-label="Editar tarefa"><Pencil size={20} /></button>
+      </div>
+      <h1 className="detail-title">{task.title}</h1>
+      <div className="task-meta" style={{ marginBottom: 16 }}>
+        <span className={`tag prio-${task.priority || 'media'}`}>{priorityLabel(task.priority)}</span>
+        {task.category && <span className="tag">{task.category}</span>}
+        <span>{dueLabel(task.due_date, today)}</span>
+        {task.done && task.done_at && <span>Concluída em {shortDateStr(task.done_at.slice(0, 10))}</span>}
+      </div>
+      {task.notes && <p className="detail-notes">{task.notes}</p>}
+      <div className="section-head"><h2>Concluir</h2></div>
+      <div className="field">
+        <label htmlFor="done-date">Data da conclusão</label>
+        <input className="input date-input" id="done-date" type="date" value={doneDate}
+          onChange={(e) => setDoneDate(e.target.value)} disabled={task.done} />
+      </div>
+      <button type="button" className="btn-primary" onClick={toggle} disabled={busy}>
+        <Check size={18} /> {task.done ? 'Reabrir tarefa' : 'Concluir tarefa'}
+      </button>
+      <div className="section-head"><h2>Subtarefas</h2><span>{doneCount} de {subs.length}</span></div>
+      {subs.length === 0 && <p className="empty">Nenhuma subtarefa ainda.</p>}
+      {subs.map((s) => (
+        <div className="subtask" key={s.id}>
+          <button className="check" onClick={() => changeSubs(subs.map((x) => (x.id === s.id ? { ...x, done: !x.done } : x)))} aria-pressed={s.done} aria-label={s.done ? 'Desmarcar subtarefa' : 'Concluir subtarefa'}>
+            <Check />
+          </button>
+          <span className={`subtask-title ${s.done ? 'done' : ''}`}>{s.title}</span>
+          <button className="del" onClick={() => changeSubs(subs.filter((x) => x.id !== s.id))} aria-label="Excluir subtarefa"><Trash2 size={16} /></button>
+        </div>
+      ))}
+      <div className="subtask-add">
+        <input className="input" type="text" placeholder="Nova subtarefa" value={newSub}
+          onChange={(e) => setNewSub(e.target.value)} maxLength={120}
+          onKeyDown={(e) => { if (e.key === 'Enter') addSub() }} />
+        <button type="button" className="btn-primary" onClick={addSub} disabled={!newSub.trim()}><Plus size={18} /></button>
+      </div>
+      <button type="button" className="text-btn" style={{ marginTop: 24 }} onClick={onDelete}>Excluir tarefa</button>
+    </div>
+  )
+}
+
+/* ---------- Tela de visualização do hábito ---------- */
+function HabitDetail({ habit, checks, today, onClose, onToggle, onEdit, onDelete }) {
+  const streak = currentStreak(habit, checks, today)
+  const done = isChecked(checks, habit.id, today)
+  const last14 = Array.from({ length: 14 }, (_, i) => addDaysStr(today, -13 + i)).reverse()
+  return (
+    <div className="detail">
+      <div className="detail-head">
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Voltar"><ChevronLeft size={22} /></button>
+        <button type="button" className="icon-btn" onClick={onEdit} aria-label="Editar hábito"><Pencil size={20} /></button>
+      </div>
+      <h1 className="detail-title">{habit.name}</h1>
+      <div className="task-meta" style={{ marginBottom: 16 }}>
+        <span>{habitFrequencyLabel(habit)}</span>
+        {streak > 0 && <span> · {streak} {streak === 1 ? 'dia' : 'dias'} seguidos</span>}
+      </div>
+      <button type="button" className="btn-primary" onClick={() => onToggle(habit.id, today)}>
+        <Check size={18} /> {done ? 'Desmarcar hoje' : 'Marcar feito hoje'}
+      </button>
+      <div className="section-head"><h2>Últimos 14 dias</h2></div>
+      {last14.map((d) => (
+        <div className="row" key={d} style={{ minHeight: 48 }}>
+          <span className="grow">{d === today ? 'Hoje' : shortDateStr(d)}</span>
+          <button className="check" onClick={() => onToggle(habit.id, d)} aria-pressed={isChecked(checks, habit.id, d)}
+            aria-label={isChecked(checks, habit.id, d) ? `Desmarcar ${d}` : `Marcar ${d}`}>
+            <Check />
+          </button>
+        </div>
+      ))}
+      <p className="section-sub" style={{ marginTop: 12 }}>
+        {checksInLastDays(checks, habit.id, 30, today)} check-ins nos últimos 30 dias
+      </p>
+      <button type="button" className="text-btn" style={{ marginTop: 24 }} onClick={onDelete}>Excluir hábito</button>
+    </div>
+  )
+}
+
 export default function App() {
   const today = todayStr()
   const [auth, setAuth] = useState(loadAuth)
@@ -574,6 +747,8 @@ export default function App() {
   const noticeTimer = useRef(null)
   const [taskFilter, setTaskFilter] = useState('todas')
   const [sheet, setSheet] = useState(null) // null | {kind, task?} | {kind, habit?}
+  const [detail, setDetail] = useState(null) // null | {kind:'tarefa'|'habito', id}
+  const [avatarUrl, setAvatarUrl] = useState('')
 
   // Aviso temporário no pé da tela (toast), para erros de rede e afins.
   const showNotice = (text) => {
@@ -620,11 +795,13 @@ export default function App() {
         }
         api.setAuthContext({ userId: u.id, token: sess?.access_token })
         setAuth(u)
+        setAvatarUrl(avatarUrlFor(u))
         setTab('hoje')
         await reload()
       } else if (event === 'SIGNED_OUT') {
         api.setAuthContext({})
         setAuth(null)
+        setAvatarUrl('')
       }
     }
     ;(async () => {
@@ -645,6 +822,7 @@ export default function App() {
         const token = session?.access_token || (await getAccessToken())
         api.setAuthContext({ userId: user.id, token })
         setAuth(user)
+        setAvatarUrl(avatarUrlFor(user))
       } else if (!supabaseConfigured) {
         const local = loadAuth()
         if (local) setAuth(local)
@@ -662,6 +840,7 @@ export default function App() {
     }
     api.setAuthContext({ userId: value.id, token: token || null })
     setAuth(value)
+    setAvatarUrl(avatarUrlFor(info))
     setTab('hoje')
     await reload()
   }
@@ -670,12 +849,44 @@ export default function App() {
     api.setAuthContext({})
     try { localStorage.removeItem(AUTH_KEY) } catch { /* sem armazenamento */ }
     setAuth(null)
+    setAvatarUrl('')
+  }
+
+  // Foto de perfil: redimensiona para 256px no aparelho antes de guardar,
+  // para a foto não pesar nem estourar o perfil do Supabase.
+  const handleAvatarFile = async (file) => {
+    if (!file) return
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const img = new Image()
+        img.onload = () => {
+          const size = 256
+          const canvas = document.createElement('canvas')
+          canvas.width = size; canvas.height = size
+          const ctx = canvas.getContext('2d')
+          const s = Math.min(img.width, img.height)
+          ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size)
+          resolve(canvas.toDataURL('image/jpeg', 0.85))
+        }
+        img.onerror = reject
+        img.src = URL.createObjectURL(file)
+      })
+      await updateAvatar(dataUrl)
+      setAvatarUrl(dataUrl)
+      showNotice('Foto de perfil atualizada.')
+    } catch {
+      showNotice('Não foi possível usar essa foto. Tente outra imagem.')
+    }
+  }
+  const handleRemoveAvatar = async () => {
+    await removeAvatar()
+    setAvatarUrl('')
   }
 
   const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks])
   const doneTasks = useMemo(() => tasks.filter((t) => t.done), [tasks])
   const habitsToday = useMemo(
-    () => habits.filter((h) => parseWeekdays(h.weekdays).includes(weekdayOf(today))),
+    () => habits.filter((h) => isHabitScheduled(h, today)),
     [habits, today]
   )
   const habitsDoneToday = useMemo(
@@ -703,19 +914,27 @@ export default function App() {
   const last7 = useMemo(() => {
     return Array.from({ length: 7 }, (_, i) => {
       const date = addDaysStr(today, i - 6)
-      const scheduled = habits.filter((h) => parseWeekdays(h.weekdays).includes(weekdayOf(date)))
+      const scheduled = habits.filter((h) => isHabitScheduled(h, date))
       const done = scheduled.filter((h) => isChecked(checks, h.id, date)).length
       return { date, done, total: scheduled.length }
     })
   }, [habits, checks, today])
   const maxTotal7 = Math.max(1, ...last7.map((d) => d.total))
 
-  const handleToggleTask = async (task) => {
+  const handleToggleTask = async (task, doneDate) => {
     try {
-      const updated = await api.toggleTask(task)
+      const updated = await api.toggleTask(task, doneDate)
       setTasks((ts) => ts.map((t) => (t.id === task.id ? updated : t)))
     } catch {
       showNotice('Não foi possível atualizar a tarefa. Tente novamente.')
+    }
+  }
+  const handleSubtasks = async (task, subs) => {
+    try {
+      await api.updateTask(task.id, { subtasks: subs })
+      setTasks((ts) => ts.map((t) => (t.id === task.id ? { ...t, subtasks: subs } : t)))
+    } catch {
+      showNotice('Não foi possível salvar as subtarefas. Tente novamente.')
     }
   }
   const handleToggleCheck = async (habitId, date) => {
@@ -755,7 +974,7 @@ export default function App() {
   const saveHabit = async (values) => {
     const habit = sheet?.habit
     if (habit) {
-      const patch = { name: values.name, weekdays: JSON.stringify(values.weekdays) }
+      const patch = { name: values.name, weekdays: JSON.stringify(values.weekdays), repeat_type: values.repeat_type, repeat_interval: values.repeat_interval, repeat_start: values.repeat_start }
       await api.updateHabit(habit.id, patch)
       setHabits((hs) => hs.map((h) => (h.id === habit.id ? { ...h, ...patch } : h)))
     } else {
@@ -763,6 +982,13 @@ export default function App() {
       setHabits((hs) => [...hs, created])
     }
     setSheet(null)
+  }
+  const deleteHabitById = async (id) => {
+    await api.deleteHabit(id)
+    setHabits((hs) => hs.filter((h) => h.id !== id))
+    setChecks((cs) => cs.filter((c) => c.habit_id !== id))
+    setSheet(null)
+    setDetail(null)
   }
   const deleteHabit = async () => {
     const habit = sheet?.habit
@@ -805,11 +1031,42 @@ export default function App() {
             {!loading && offline && (
               <p className="offline-note">Sem conexão — mostrando os dados salvos neste aparelho. Eles sincronizam quando a internet voltar.</p>
             )}
-            {tab === 'hoje' ? (
+            {detail ? (
+              detail.kind === 'tarefa' ? (
+                (() => {
+                  const task = tasks.find((t) => t.id === detail.id)
+                  if (!task) return <p className="empty">Tarefa não encontrada.</p>
+                  return (
+                    <TaskDetail task={task} today={today} onClose={() => setDetail(null)}
+                      onToggle={handleToggleTask} onEdit={() => setSheet({ kind: 'tarefa', task })}
+                      onDelete={async () => { await deleteTaskById(task.id); setDetail(null) }}
+                      onSubtasks={handleSubtasks} />
+                  )
+                })()
+              ) : (
+                (() => {
+                  const habit = habits.find((h) => h.id === detail.id)
+                  if (!habit) return <p className="empty">Hábito não encontrado.</p>
+                  return (
+                    <HabitDetail habit={habit} checks={checks} today={today} onClose={() => setDetail(null)}
+                      onToggle={handleToggleCheck} onEdit={() => setSheet({ kind: 'habito', habit })}
+                      onDelete={() => deleteHabitById(habit.id)} />
+                  )
+                })()
+              )
+            ) : tab === 'hoje' ? (
           <>
             <div className="topbar">
+              <button type="button" className="topbar-avatar" onClick={() => { setDetail(null); setTab('perfil') }} aria-label="Abrir perfil">
+                <AvatarView url={avatarUrl} name={auth.name} size={34} />
+              </button>
               <span className="date">{dateLabelCap}</span>
-              <div className="avatar" aria-hidden="true">{firstName.charAt(0).toUpperCase()}</div>
+              <button type="button" className="icon-btn" onClick={() => setTab('notificacoes')} aria-label="Notificações">
+                <Bell size={20} />
+                {(tasks.filter((t) => isOverdue(t, today)).length + habitsToday.filter((h) => !isChecked(checks, h.id, today)).length) > 0 && (
+                  <i className="bell-dot" aria-hidden="true" />
+                )}
+              </button>
             </div>
             <h1 className="hello">{greeting}, {firstName}</h1>
             <p className="hello-sub">
@@ -841,8 +1098,36 @@ export default function App() {
             {todayTasks.length === 0 ? (
               <p className="empty">Nenhuma tarefa para hoje.</p>
             ) : todayTasks.map((t) => (
-              <TodayTaskRow key={t.id} task={t} today={today} />
+              <TodayTaskRow key={t.id} task={t} today={today} onOpen={(task) => setDetail({ kind: 'tarefa', id: task.id })} />
             ))}
+          </>
+        ) : tab === 'notificacoes' ? (
+          <>
+            <div className="detail-head" style={{ marginTop: 18 }}>
+              <button type="button" className="icon-btn" onClick={() => { setDetail(null); setTab('hoje') }} aria-label="Voltar"><ChevronLeft size={22} /></button>
+              <h1 className="page-title" style={{ margin: 0 }}>Notificações</h1>
+            </div>
+            {(() => {
+              const overdue = tasks.filter((t) => isOverdue(t, today))
+              const pending = habitsToday.filter((h) => !isChecked(checks, h.id, today))
+              if (overdue.length === 0 && pending.length === 0) {
+                return <p className="empty">Nenhuma notificação por enquanto.<br />Tarefas atrasadas e hábitos de hoje aparecem aqui.</p>
+              }
+              return (
+                <>
+                  {overdue.map((t) => (
+                    <button key={t.id} className="row" type="button" onClick={() => setDetail({ kind: 'tarefa', id: t.id })}>
+                      <span className="grow"><b>{t.title}</b><br /><span className="muted">Tarefa atrasada · {dueLabel(t.due_date, today)}</span></span>
+                    </button>
+                  ))}
+                  {pending.map((h) => (
+                    <button key={h.id} className="row" type="button" onClick={() => setDetail({ kind: 'habito', id: h.id })}>
+                      <span className="grow"><b>{h.name}</b><br /><span className="muted">Hábito de hoje ainda não feito</span></span>
+                    </button>
+                  ))}
+                </>
+              )
+            })()}
           </>
         ) : tab === 'tarefas' ? (
           <>
@@ -857,7 +1142,7 @@ export default function App() {
               <p className="empty">{taskFilter === 'feitas' ? 'Nada concluído ainda.' : 'Nenhuma tarefa aberta. Bom trabalho.'}</p>
             ) : filteredTasks.map((t) => (
               <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={handleDeleteTaskFromList} showDelete />
+                onEdit={(task) => setDetail({ kind: 'tarefa', id: task.id })} onDelete={handleDeleteTaskFromList} showDelete />
             ))}
           </>
         ) : tab === 'habitos' ? (
@@ -869,15 +1154,23 @@ export default function App() {
               <p className="empty">Nenhum hábito ainda.<br />Toque no + para criar o primeiro.</p>
             ) : habits.map((h) => (
               <HabitRow key={h.id} habit={h} checks={checks} today={today} withWeek
-                onToggle={handleToggleCheck} onEdit={(habit) => setSheet({ kind: 'habito', habit })} />
+                onToggle={handleToggleCheck} onEdit={(habit) => setDetail({ kind: 'habito', id: habit.id })} />
             ))}
           </>
         ) : (
           <>
             <h1 className="page-title">Perfil</h1>
             <div className="profile-head">
-              <div className="avatar lg" aria-hidden="true">{firstName.charAt(0).toUpperCase()}</div>
+              <AvatarView url={avatarUrl} name={auth.name} large />
               <div><b>{auth.name || 'Ivan'}</b><span>{auth.email || 'Explorar sem conta'}</span></div>
+            </div>
+            <div className="row" style={{ minHeight: 48 }}>
+              <Camera size={22} /><span className="grow">Foto de perfil</span>
+              <label className="link" style={{ fontWeight: 700, color: 'var(--ink)', cursor: 'pointer' }}>
+                Trocar foto
+                <input type="file" accept="image/*" hidden onChange={(e) => { handleAvatarFile(e.target.files?.[0]); e.target.value = '' }} />
+              </label>
+              {avatarUrl && <button type="button" className="link" onClick={handleRemoveAvatar}>Remover</button>}
             </div>
             <div className="row">
               <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
@@ -949,24 +1242,24 @@ export default function App() {
 
       <nav className="bottombar" aria-label="Navegação principal">
         <div className="nav">
-          <button type="button" className={tab === 'hoje' ? 'active' : ''} aria-current={tab === 'hoje' ? 'page' : undefined} onClick={() => setTab('hoje')}>
+          <button type="button" className={tab === 'hoje' ? 'active' : ''} aria-current={tab === 'hoje' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('hoje') }}>
             <Home size={24} strokeWidth={1.8} />Hoje
           </button>
-          <button type="button" className={tab === 'tarefas' ? 'active' : ''} aria-current={tab === 'tarefas' ? 'page' : undefined} onClick={() => setTab('tarefas')}>
+          <button type="button" className={tab === 'tarefas' ? 'active' : ''} aria-current={tab === 'tarefas' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('tarefas') }}>
             <ListChecks size={24} strokeWidth={1.8} />Tarefas
           </button>
           {tab !== 'hoje' && (
             <div className="fab-slot">
               <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
-                onClick={() => setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' })}>
+                onClick={() => { setDetail(null); setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' }) }}>
                 <Plus />
               </button>
             </div>
           )}
-          <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => setTab('habitos')}>
+          <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('habitos') }}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
           </button>
-          <button type="button" className={tab === 'perfil' ? 'active' : ''} aria-current={tab === 'perfil' ? 'page' : undefined} onClick={() => setTab('perfil')}>
+          <button type="button" className={tab === 'perfil' ? 'active' : ''} aria-current={tab === 'perfil' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('perfil') }}>
             <CircleUserRound size={24} strokeWidth={1.8} />Perfil
           </button>
         </div>

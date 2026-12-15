@@ -31,8 +31,37 @@ function toUser(user) {
   return {
     id: user.id,
     email: user.email || '',
-    name: user.user_metadata?.name || user.user_metadata?.full_name || ''
+    name: user.user_metadata?.name || user.user_metadata?.full_name || '',
+    avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || ''
   }
+}
+
+// Foto de perfil: a imagem é redimensionada no aparelho (256px, JPEG) e
+// guardada no aparelho; tenta também salvar no perfil do Supabase
+// (user_metadata.avatar_url) para aparecer noutro aparelho, mas se isso
+// falhar a foto local continua valendo — nunca bloqueia a troca de foto.
+const AVATAR_KEY = 'ritmo-avatar-v1'
+export function localAvatarUrl(userId) {
+  try { return localStorage.getItem(`${AVATAR_KEY}-${userId || 'anon'}`) || '' } catch { return '' }
+}
+export function avatarUrlFor(user) {
+  if (!user) return ''
+  return localAvatarUrl(user.id) || user.avatar_url || ''
+}
+export async function updateAvatar(dataUrl) {
+  try { localStorage.setItem(`${AVATAR_KEY}-${(await getSessionUser()).user?.id || 'anon'}`, dataUrl) } catch { /* sem armazenamento */ }
+  const sb = getSupabase()
+  if (!sb) return { ok: true, localOnly: true }
+  const { error } = await sb.auth.updateUser({ data: { avatar_url: dataUrl } })
+  if (error) return { ok: true, localOnly: true }
+  return { ok: true }
+}
+export async function removeAvatar() {
+  const { user } = await getSessionUser()
+  try { localStorage.removeItem(`${AVATAR_KEY}-${user?.id || 'anon'}`) } catch { /* sem armazenamento */ }
+  const sb = getSupabase()
+  if (sb) await sb.auth.updateUser({ data: { avatar_url: '' } }).catch(() => {})
+  return { ok: true }
 }
 
 export async function getSessionUser() {

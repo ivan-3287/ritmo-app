@@ -99,9 +99,9 @@ async function mutateLocal(fn) {
 }
 
 // ---- Tasks ----
-export async function createTask({ title, notes, due_date }) {
+export async function createTask({ title, notes, due_date, priority, category, subtasks }) {
   const now = new Date().toISOString()
-  const task = { id: newId(), title, notes: notes || '', due_date: due_date || null, done: false, done_at: null, created_at: now }
+  const task = { id: newId(), title, notes: notes || '', due_date: due_date || null, done: false, done_at: null, created_at: now, priority: priority || 'media', category: category || '', subtasks: subtasks || [] }
   if (configured) { await apiJson('/api/tasks', { method: 'POST', body: JSON.stringify(task) }); return task }
   await mutateLocal((d) => ({ ...d, tasks: [...d.tasks, task] }))
   return task
@@ -117,8 +117,10 @@ export async function deleteTask(id) {
   await mutateLocal((d) => ({ ...d, tasks: d.tasks.filter((t) => t.id !== id) }))
 }
 
-export async function toggleTask(task) {
-  const now = new Date().toISOString()
+export async function toggleTask(task, doneDate) {
+  const now = doneDate
+    ? new Date(`${doneDate}T12:00:00`).toISOString()
+    : new Date().toISOString()
   const patch = task.done
     ? { done: false, done_at: null }
     : { done: true, done_at: now }
@@ -127,9 +129,9 @@ export async function toggleTask(task) {
 }
 
 // ---- Habits ----
-export async function createHabit({ name, weekdays }) {
+export async function createHabit({ name, weekdays, repeat_type, repeat_interval, repeat_start }) {
   const now = new Date().toISOString()
-  const habit = { id: newId(), name, weekdays: JSON.stringify(weekdays), created_at: now }
+  const habit = { id: newId(), name, weekdays: JSON.stringify(weekdays), created_at: now, repeat_type: repeat_type || 'weekdays', repeat_interval: repeat_interval || 1, repeat_start: repeat_start || now.slice(0, 10) }
   if (configured) { await apiJson('/api/habits', { method: 'POST', body: JSON.stringify(habit) }); return habit }
   await mutateLocal((d) => ({ ...d, habits: [...d.habits, habit] }))
   return habit
