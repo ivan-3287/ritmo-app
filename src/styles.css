@@ -212,6 +212,17 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .profile-head b { font-size: 17px; display: block; }
 .profile-head span { font-size: 14px; color: var(--gray); }
 .profile-head .avatar-hint { display: block; font-size: 12px; color: var(--faint); margin-top: 2px; }
+
+/* ---------- Ajustes: cartão do usuário no topo ---------- */
+.user-card { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.user-card:active { opacity: 0.6; }
+.user-card .user-info { flex: 1; min-width: 0; }
+.user-card .user-info b { display: block; font-size: 17px; }
+.user-card .user-info span { display: block; font-size: 14px; color: var(--gray); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-card .chev { color: var(--faint); flex: none; }
+
+/* ---------- Perfil: formulário de dados ---------- */
+.input.readonly { background: var(--field); color: var(--gray); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; min-height: 48px; }
 .row:active { opacity: 0.6; }
 .row svg { color: var(--gray); flex: none; }

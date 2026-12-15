@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bell, CalendarCheck, Camera, Check, ChevronLeft, CircleUserRound, Contrast, Eye, EyeOff,
-  Home, ListChecks, LogOut, Pencil, Plus, RefreshCw, Repeat, Trash2, X
+  Bell, CalendarCheck, Camera, Check, ChevronLeft, ChevronRight, Contrast, Eye, EyeOff,
+  Home, ListChecks, LogOut, Pencil, Plus, RefreshCw, Repeat, Settings, Trash2, X
 } from 'lucide-react'
 import {
   addDaysStr, bestStreak, CATEGORIES, checksInLastDays, currentStreak, dueLabel,
@@ -12,8 +12,8 @@ import {
 import * as api from './api.js'
 import {
   avatarUrlFor, getSessionUser, onAuthChange, signOut as supabaseSignOut, getAccessToken,
-  removeAvatar, signUp, signIn, signInWithGoogle, sendPasswordReset, updateAvatar, updatePassword,
-  applyRecoveryLink, supabaseConfigured, isPasswordRecoveryPending,
+  profileFor, removeAvatar, signUp, signIn, signInWithGoogle, sendPasswordReset, updateAvatar, updatePassword,
+  updateProfile, applyRecoveryLink, supabaseConfigured, isPasswordRecoveryPending,
   clearPasswordRecovery
 } from './auth.js'
 
@@ -669,6 +669,50 @@ function AvatarView({ url, name, size, onClick, large }) {
   )
 }
 
+/* ---------- Editor dos dados do perfil: nome e telefone editáveis,
+   e-mail só para consulta (é o da conta e não muda por aqui). ---------- */
+function ProfileEditor({ user, onSave }) {
+  const [name, setName] = useState(user.name || '')
+  const [phone, setPhone] = useState(user.phone || '')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    setName(user.name || '')
+    setPhone(user.phone || '')
+  }, [user.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const changed = name.trim() !== (user.name || '') || (phone || '').trim() !== (user.phone || '')
+  const canSave = changed && name.trim().length > 0 && !busy
+  const submit = async (e) => {
+    e.preventDefault()
+    if (!canSave) return
+    setBusy(true)
+    try { await onSave({ name: name.trim(), phone: (phone || '').trim() }) } finally { setBusy(false) }
+  }
+  return (
+    <form onSubmit={submit} noValidate>
+      <div className="section-head"><h2>Seus dados</h2></div>
+      <div className="field">
+        <label htmlFor="profile-name">Nome</label>
+        <input className="input" id="profile-name" type="text" placeholder="Seu nome" autoComplete="name"
+          value={name} onChange={(e) => setName(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="profile-phone">Telefone</label>
+        <input className="input" id="profile-phone" type="tel" inputMode="tel" autoComplete="tel"
+          placeholder="(00) 00000-0000" maxLength={15}
+          value={phone} onChange={(e) => setPhone(e.target.value)} />
+      </div>
+      <div className="field">
+        <label htmlFor="profile-email">E-mail</label>
+        <input className="input readonly" id="profile-email" type="email" value={user.email || ''}
+          readOnly aria-readonly="true" />
+      </div>
+      <button type="submit" className="btn-primary" disabled={!canSave}>
+        {busy ? 'Salvando…' : 'Salvar dados'}
+      </button>
+    </form>
+  )
+}
+
 /* ---------- Tela de visualização da tarefa ---------- */
 function TaskDetail({ task, today, onClose, onToggle, onEdit, onDelete, onSubtasks }) {
   const [doneDate, setDoneDate] = useState(task.done_at ? task.done_at.slice(0, 10) : today)
@@ -837,7 +881,7 @@ export default function App() {
           return
         }
         api.setAuthContext({ userId: u.id, token: sess?.access_token })
-        setAuth(u)
+        setAuth(profileFor(u))
         setAvatarUrl(avatarUrlFor(u))
         setTab('hoje')
         await reload()
@@ -864,7 +908,7 @@ export default function App() {
       if (user && !isPasswordRecoveryPending()) {
         const token = session?.access_token || (await getAccessToken())
         api.setAuthContext({ userId: user.id, token })
-        setAuth(user)
+        setAuth(profileFor(user))
         setAvatarUrl(avatarUrlFor(user))
       } else if (!supabaseConfigured) {
         const local = loadAuth()
@@ -877,12 +921,12 @@ export default function App() {
   }, [])
 
   const enter = async (info, token) => {
-    const value = { id: info.id || null, name: info.name || 'Ivan', email: info.email || '' }
+    const value = { id: info.id || null, name: info.name || 'Ivan', email: info.email || '', phone: info.phone || '' }
     if (!supabaseConfigured) {
       try { localStorage.setItem(AUTH_KEY, JSON.stringify(value)) } catch { /* sem armazenamento */ }
     }
     api.setAuthContext({ userId: value.id, token: token || null })
-    setAuth(value)
+    setAuth(profileFor(value))
     setAvatarUrl(avatarUrlFor(info))
     setTab('hoje')
     await reload()
@@ -924,6 +968,19 @@ export default function App() {
   const handleRemoveAvatar = async () => {
     await removeAvatar()
     setAvatarUrl('')
+  }
+
+  // Salva nome e telefone do perfil: no Supabase quando configurado, com
+  // cópia local no aparelho como fallback (a mesma lógica da foto).
+  const handleSaveProfile = async ({ name, phone }) => {
+    const r = await updateProfile({ name, phone })
+    if (r?.error) { showNotice(r.error); return }
+    const next = { ...auth, name, phone }
+    setAuth(next)
+    if (!supabaseConfigured) {
+      try { localStorage.setItem(AUTH_KEY, JSON.stringify(next)) } catch { /* sem armazenamento */ }
+    }
+    showNotice(r?.localOnly ? 'Perfil salvo neste aparelho.' : 'Perfil atualizado.')
   }
 
   const openTasks = useMemo(() => tasks.filter((t) => !t.done), [tasks])
@@ -1224,9 +1281,48 @@ export default function App() {
                 onToggle={handleToggleCheck} onEdit={(habit) => setDetail({ kind: 'habito', id: habit.id })} />
             ))}
           </>
+        ) : tab === 'ajustes' ? (
+          <>
+            <h1 className="page-title">Ajustes</h1>
+            {/* Cartão do usuário no topo dos Ajustes: tocar abre o Perfil. */}
+            <button type="button" className="user-card" onClick={() => { setDetail(null); setTab('perfil') }} aria-label="Abrir perfil">
+              <AvatarView url={avatarUrl} name={auth.name} size={44} />
+              <span className="user-info">
+                <b>{auth.name || 'Ivan'}</b>
+                <span>{auth.email || 'Explorar sem conta'}</span>
+              </span>
+              <ChevronRight className="chev" size={20} />
+            </button>
+            <div className="row">
+              <Bell size={22} /><span className="grow">Notificações</span><span className="value">No aplicativo</span>
+            </div>
+            <div className="row">
+              <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
+            </div>
+            <div className="row">
+              <RefreshCw size={22} /><span className="grow">Sincronização</span>
+              <span className="value">{dbConfigured ? 'Google Planilhas' : 'Neste aparelho'}</span>
+            </div>
+            <button type="button" className="row danger" onClick={logout}>
+              <LogOut size={22} /><span className="grow">Sair</span>
+            </button>
+
+            <div className="status">
+              <b>Banco de dados:</b>{' '}
+              {dbConfigured
+                ? 'Planilha Google (sincronizado)'
+                : 'neste aparelho (conecte a planilha nas variáveis da Vercel para sincronizar)'}
+              <br />
+              <span className="muted">Ritmo 1.0</span>
+            </div>
+          </>
         ) : (
           <>
-            <h1 className="page-title">Perfil</h1>
+            <div className="detail-head" style={{ marginTop: 18 }}>
+              <button type="button" className="icon-btn" onClick={() => { setDetail(null); setTab('ajustes') }} aria-label="Voltar para Ajustes"><ChevronLeft size={22} /></button>
+              <h1 className="page-title" style={{ margin: 0, flex: 1, textAlign: 'center' }}>Perfil</h1>
+              <span className="spacer" aria-hidden="true" />
+            </div>
             <div className="profile-head">
               <label className="avatar-edit" title="Alterar foto de perfil">
                 <AvatarView url={avatarUrl} name={auth.name} large />
@@ -1245,19 +1341,7 @@ export default function App() {
                 {avatarUrl && <button type="button" className="link" onClick={handleRemoveAvatar}>Remover</button>}
               </span>
             </div>
-            <div className="row">
-              <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
-            </div>
-            <div className="row">
-              <Bell size={22} /><span className="grow">Notificações</span><span className="value">No aplicativo</span>
-            </div>
-            <div className="row">
-              <RefreshCw size={22} /><span className="grow">Sincronização</span>
-              <span className="value">{dbConfigured ? 'Google Planilhas' : 'Neste aparelho'}</span>
-            </div>
-            <button type="button" className="row danger" onClick={logout}>
-              <LogOut size={22} /><span className="grow">Sair</span>
-            </button>
+            <ProfileEditor user={auth} onSave={handleSaveProfile} />
 
             <section className="section">
               <div className="section-head"><h2>Progresso</h2></div>
@@ -1306,15 +1390,6 @@ export default function App() {
                 )
               })}
             </section>
-
-            <div className="status">
-              <b>Banco de dados:</b>{' '}
-              {dbConfigured
-                ? 'Planilha Google (sincronizado)'
-                : 'neste aparelho (conecte a planilha nas variáveis da Vercel para sincronizar)'}
-              <br />
-              <span className="muted">Ritmo 1.0</span>
-            </div>
           </>
         )}
       </>
@@ -1340,8 +1415,8 @@ export default function App() {
           <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('habitos') }}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
           </button>
-          <button type="button" className={tab === 'perfil' ? 'active' : ''} aria-current={tab === 'perfil' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('perfil') }}>
-            <CircleUserRound size={24} strokeWidth={1.8} />Perfil
+          <button type="button" className={tab === 'ajustes' || tab === 'perfil' ? 'active' : ''} aria-current={tab === 'ajustes' || tab === 'perfil' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('ajustes') }}>
+            <Settings size={24} strokeWidth={1.8} />Ajustes
           </button>
         </div>
       </nav>

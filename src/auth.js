@@ -32,8 +32,36 @@ function toUser(user) {
     id: user.id,
     email: user.email || '',
     name: user.user_metadata?.name || user.user_metadata?.full_name || '',
+    phone: user.user_metadata?.phone || '',
     avatar_url: user.user_metadata?.avatar_url || user.user_metadata?.picture || ''
   }
+}
+
+// Nome e telefone do perfil: ficam no perfil do Supabase (user_metadata)
+// e também numa cópia local no aparelho, como a foto — se a gravação no
+// Supabase falhar, os dados locais continuam valendo e nunca se perdem.
+const PROFILE_KEY = 'ritmo-profile-v1'
+export function localProfile(userId) {
+  try {
+    const raw = localStorage.getItem(`${PROFILE_KEY}-${userId || 'anon'}`)
+    return raw ? JSON.parse(raw) : {}
+  } catch { return {} }
+}
+export function profileFor(user) {
+  if (!user) return user
+  const local = localProfile(user.id)
+  return { ...user, name: local.name || user.name || '', phone: local.phone || user.phone || '' }
+}
+export async function updateProfile({ name, phone }) {
+  const { user } = await getSessionUser()
+  const id = user?.id || 'anon'
+  const clean = { name: (name || '').trim(), phone: (phone || '').trim() }
+  try { localStorage.setItem(`${PROFILE_KEY}-${id}`, JSON.stringify(clean)) } catch { /* sem armazenamento */ }
+  const sb = getSupabase()
+  if (!sb) return { ok: true, localOnly: true }
+  const { data, error } = await sb.auth.updateUser({ data: clean })
+  if (error) return { ok: true, localOnly: true }
+  return { user: toUser(data.user) }
 }
 
 // Foto de perfil: a imagem é redimensionada no aparelho (256px, JPEG) e
