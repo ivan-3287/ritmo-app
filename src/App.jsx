@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bell, Camera, Check, ChevronLeft, CircleUserRound, Contrast, Eye, EyeOff,
+  Bell, CalendarCheck, Camera, Check, ChevronLeft, CircleUserRound, Contrast, Eye, EyeOff,
   Home, ListChecks, LogOut, Pencil, Plus, RefreshCw, Repeat, Trash2, X
 } from 'lucide-react'
 import {
@@ -36,6 +36,37 @@ function BrandMark() {
       <circle cx="14" cy="18" r="2.6" fill="#fff" />
       <path d="M19.5 9.5 23 13l5.5-6" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
+  )
+}
+
+/* ---------- Estado vazio desenhado ---------- */
+/* Ícone discreto num círculo, título curto, texto de apoio e, quando faz
+   sentido, uma ação clara — em vez de tela vazia ou texto solto. */
+function EmptyState({ icon, title, text, actionLabel, onAction }) {
+  return (
+    <div className="empty-state">
+      <div className="empty-icon">{icon}</div>
+      <h3>{title}</h3>
+      {text && <p>{text}</p>}
+      {actionLabel && (
+        <button type="button" className="btn-secondary" onClick={onAction}>{actionLabel}</button>
+      )}
+    </div>
+  )
+}
+
+/* ---------- Tela de abertura (splash) ---------- */
+/* Marca do Ritmo em tela cheia, breve e calma. Aparece ao abrir o app e
+   some com um fade quando o conteúdo está pronto — nunca trava o app:
+   dois temporizadores curtos garantem que ela sempre desaparece. */
+function Splash({ phase }) {
+  if (!phase) return null
+  return (
+    <div className={`splash${phase === 'leaving' ? ' leaving' : ''}`} aria-hidden="true">
+      <div className="mark"><BrandMark /></div>
+      <div className="name">Ritmo</div>
+      <div className="tagline">Tarefas e hábitos, com calma.</div>
+    </div>
   )
 }
 
@@ -748,6 +779,14 @@ export default function App() {
   const [sheet, setSheet] = useState(null) // null | {kind, task?} | {kind, habit?}
   const [detail, setDetail] = useState(null) // null | {kind:'tarefa'|'habito', id}
   const [avatarUrl, setAvatarUrl] = useState('')
+  // Tela de abertura: 'show' nos primeiros ~700ms, 'leaving' no fade de
+  // saída e null depois. O temporizador é o que garante que ela some.
+  const [splash, setSplash] = useState('show')
+  useEffect(() => {
+    const t1 = setTimeout(() => setSplash('leaving'), 700)
+    const t2 = setTimeout(() => setSplash(null), 1000)
+    return () => { clearTimeout(t1); clearTimeout(t2) }
+  }, [])
 
   // Aviso temporário no pé da tela (toast), para erros de rede e afins.
   const showNotice = (text) => {
@@ -918,6 +957,9 @@ export default function App() {
       return { date, done, total: scheduled.length }
     })
   }, [habits, checks, today])
+  // Sem nenhum hábito agendado nos últimos 7 dias, o gráfico seria só
+  // barras vazias — mostra um estado vazio no lugar.
+  const hasChartData = useMemo(() => last7.some((d) => d.total > 0), [last7])
 
   const handleToggleTask = async (task, doneDate) => {
     try {
@@ -1008,6 +1050,7 @@ export default function App() {
   if (!auth || isPasswordRecoveryPending()) {
     return (
       <div className="app">
+        <Splash phase={splash} />
         <AuthView onEnter={enter} />
       </div>
     )
@@ -1021,7 +1064,10 @@ export default function App() {
 
   return (
     <div className="app">
-      <main className="content">
+      <Splash phase={splash} />
+      {/* A chave remonta o conteúdo ao trocar de aba ou abrir o detalhe, o
+          que dispara a transição de entrada — sem ela a troca seria seca. */}
+      <main className="content view" key={detail ? `detalhe-${detail.kind}-${detail.id}` : tab}>
         {loading ? (
           <div className="loading-skeleton" aria-label="Carregando"><i /><i /><i /><i /></div>
         ) : (
@@ -1094,7 +1140,9 @@ export default function App() {
 
             <div className="section-head"><h2>Tarefas de hoje</h2><span>{doneTasksToday} de {todayTasks.length} feitas</span></div>
             {todayTasks.length === 0 ? (
-              <p className="empty">Nenhuma tarefa para hoje.</p>
+              <EmptyState icon={<CalendarCheck size={24} />} title="Nada por aqui hoje"
+                text="Nenhuma tarefa para hoje. Que tal criar a primeira?"
+                actionLabel="Criar tarefa" onAction={() => setSheet({ kind: 'tarefa' })} />
             ) : todayTasks.map((t) => (
               <TodayTaskRow key={t.id} task={t} today={today} onOpen={(task) => setDetail({ kind: 'tarefa', id: task.id })} />
             ))}
@@ -1110,7 +1158,10 @@ export default function App() {
               const overdue = tasks.filter((t) => isOverdue(t, today))
               const pending = habitsToday.filter((h) => !isChecked(checks, h.id, today))
               if (overdue.length === 0 && pending.length === 0) {
-                return <p className="empty">Nenhuma notificação por enquanto.<br />Tarefas atrasadas e hábitos de hoje aparecem aqui.</p>
+                return (
+                  <EmptyState icon={<Bell size={24} />} title="Nenhuma notificação"
+                    text="Tarefas atrasadas e hábitos de hoje aparecem aqui." />
+                )
               }
               return (
                 <>
@@ -1138,7 +1189,17 @@ export default function App() {
               <button type="button" className={taskFilter === 'feitas' ? 'active' : ''} onClick={() => setTaskFilter('feitas')}>Concluídas</button>
             </div>
             {filteredTasks.length === 0 ? (
-              <p className="empty">{taskFilter === 'feitas' ? 'Nada concluído ainda.' : 'Nenhuma tarefa aberta. Bom trabalho.'}</p>
+              taskFilter === 'feitas' ? (
+                <EmptyState icon={<Check size={24} />} title="Nada concluído ainda"
+                  text="As tarefas concluídas aparecem aqui." />
+              ) : taskFilter === 'abertas' ? (
+                <EmptyState icon={<ListChecks size={24} />} title="Nenhuma tarefa aberta"
+                  text="Bom trabalho — tudo concluído." />
+              ) : (
+                <EmptyState icon={<ListChecks size={24} />} title="Nenhuma tarefa ainda"
+                  text="Crie a primeira tarefa para começar."
+                  actionLabel="Criar tarefa" onAction={() => setSheet({ kind: 'tarefa' })} />
+              )
             ) : filteredTasks.map((t) => (
               <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
                 onEdit={(task) => setDetail({ kind: 'tarefa', id: task.id })} onDelete={handleDeleteTaskFromList} showDelete />
@@ -1150,7 +1211,9 @@ export default function App() {
             <p className="page-sub">Pequenos, todos os dias.</p>
             <div className="section-head"><h2>Esta semana</h2><span>seg — dom</span></div>
             {habits.length === 0 ? (
-              <p className="empty">Nenhum hábito ainda.<br />Toque no + para criar o primeiro.</p>
+              <EmptyState icon={<Repeat size={24} />} title="Nenhum hábito ainda"
+                text="Crie o primeiro hábito para começar, pequeno e todos os dias."
+                actionLabel="Criar hábito" onAction={() => setSheet({ kind: 'habito' })} />
             ) : habits.map((h) => (
               <HabitRow key={h.id} habit={h} checks={checks} today={today} withWeek
                 onToggle={handleToggleCheck} onEdit={(habit) => setDetail({ kind: 'habito', id: habit.id })} />
@@ -1195,23 +1258,28 @@ export default function App() {
                 <div className="metric"><b>{bestOverallStreak}</b><span>Sequência</span></div>
               </div>
               <p className="section-sub" style={{ marginTop: 14 }}>Hábitos concluídos por dia — últimos 7 dias</p>
-              <div className="bars">
-                {last7.map((d) => (
-                  <div key={d.date} className="bar-col">
-                    <span className="bar-value">{d.done}/{d.total}</span>
-                    {/* A altura mostra a proporção feita, não o total: antes
-                        todas as barras tinham a mesma altura mesmo com 0/1. */}
-                    <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${d.total === 0 ? 4 : Math.max(4, (d.done / d.total) * 64)}px` }} />
-                    <span className="bar-label">{d.date === today ? 'Hoje' : `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}</span>
-                  </div>
-                ))}
-              </div>
+              {!hasChartData ? (
+                <p className="empty">Sem dados ainda — marque um hábito para ver o gráfico aqui.</p>
+              ) : (
+                <div className="bars">
+                  {last7.map((d) => (
+                    <div key={d.date} className="bar-col">
+                      <span className="bar-value">{d.done}/{d.total}</span>
+                      {/* A altura mostra a proporção feita, não o total: antes
+                          todas as barras tinham a mesma altura mesmo com 0/1. */}
+                      <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${d.total === 0 ? 4 : Math.max(4, (d.done / d.total) * 64)}px` }} />
+                      <span className="bar-label">{d.date === today ? 'Hoje' : `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             <section className="section">
               <div className="section-head"><h2>Seus hábitos</h2></div>
               {habits.length === 0 ? (
-                <p className="empty">Nenhum hábito ainda.</p>
+                <EmptyState icon={<Repeat size={24} />} title="Nenhum hábito ainda"
+                  text="Seus hábitos aparecem aqui com a sequência de cada um." />
               ) : habits.map((h) => {
                 const streak = currentStreak(h, checks, today)
                 return (

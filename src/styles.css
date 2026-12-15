@@ -52,10 +52,30 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 @keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
 .empty { font-size: 16px; color: var(--gray); padding: 22px 0; text-align: center; line-height: 1.5; }
+/* ---------- Tela de abertura (splash) ---------- */
+/* Tela cheia branca com a marca, breve e calma. O fade de saída é uma
+   transição de opacidade; a tela some de verdade 300ms depois. */
+.splash { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; animation: splash-in 0.3s ease-out; }
+.splash.leaving { opacity: 0; transition: opacity 0.3s ease; pointer-events: none; }
+.splash .mark { width: 56px; height: 56px; border-radius: 16px; background: var(--ink); display: grid; place-items: center; }
+.splash .name { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.splash .tagline { font-size: 13px; color: var(--gray); }
+@keyframes splash-in { from { opacity: 0; } to { opacity: 1; } }
+/* ---------- Transição entre telas ---------- */
+/* O conteúdo entra com um fade curto e uma subida leve ao trocar de aba
+   ou abrir o detalhe — como navegação nativa, sem piscar nem pular. */
+.view { animation: view-in 0.22s ease-out; }
+@keyframes view-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+/* ---------- Estado vazio desenhado ---------- */
+.empty-state { padding: 36px 8px; text-align: center; }
+.empty-state .empty-icon { width: 56px; height: 56px; border-radius: 50%; background: var(--field); border: 1px solid var(--line); display: grid; place-items: center; margin: 0 auto 14px; color: var(--gray); }
+.empty-state h3 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; margin: 0 0 4px; }
+.empty-state p { font-size: 14px; color: var(--gray); line-height: 1.5; margin: 0 0 18px; }
+.empty-state .btn-secondary { width: auto; min-width: 160px; padding: 0 20px; margin-top: 0; }
 .muted { color: var(--gray); font-size: 13px; }
 
 /* ---------- Entrar / Criar conta ---------- */
-.auth { padding: 40px var(--pad) 28px; }
+.auth { padding: 40px var(--pad) 28px; animation: view-in 0.25s ease-out; }
 .brand { display: flex; flex-direction: column; align-items: center; text-align: center; margin-bottom: 32px; }
 .brand .mark { width: 52px; height: 52px; border-radius: 14px; background: var(--ink); display: grid; place-items: center; margin-bottom: 10px; }
 .brand .name { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
@@ -114,6 +134,7 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .topbar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; padding: 14px 0 2px; }
 .topbar .date { font-size: 14px; color: var(--gray); font-weight: 500; text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-avatar { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.topbar-avatar:active { opacity: 0.6; }
 .icon-btn { position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; color: var(--gray); border-radius: 12px; }
 .icon-btn:active { color: var(--ink); background: var(--field); }
 .bell-dot { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); }
@@ -183,6 +204,7 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .profile-head b { font-size: 17px; display: block; }
 .profile-head span { font-size: 14px; color: var(--gray); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; min-height: 48px; }
+.row:active { opacity: 0.6; }
 .row svg { color: var(--gray); flex: none; }
 .row .grow { flex: 1; min-width: 0; }
 .row .value { font-size: 14px; color: var(--gray); text-align: right; white-space: nowrap; }

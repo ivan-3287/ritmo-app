@@ -12,9 +12,30 @@
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="apple-touch-icon" href="/icon-180.png" />
     <title>Ritmo</title>
+    <style>
+      /* Abertura estática: aparece antes do JavaScript carregar e é
+         substituída pelo app quando o React monta. Sem ela, a primeira
+         tela seria um branco vazio. */
+      #boot-splash { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+      #boot-splash .mark { width: 56px; height: 56px; border-radius: 16px; background: #111; display: grid; place-items: center; }
+      #boot-splash .name { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; color: #111; }
+      #boot-splash .tagline { font-size: 13px; color: #6b6b6b; }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="boot-splash">
+        <div class="mark">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <circle cx="14" cy="18" r="8.5" stroke="#fff" stroke-width="3" />
+            <circle cx="14" cy="18" r="2.6" fill="#fff" />
+            <path d="M19.5 9.5 23 13l5.5-6" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </div>
+        <div class="name">Ritmo</div>
+        <div class="tagline">Tarefas e hábitos, com calma.</div>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
