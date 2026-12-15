@@ -3,3 +3,6 @@ dist
 .env
 .env.local
 .DS_Store
+# Ícones PNG do PWA: artefatos de build, gerados pelo `prebuild`
+# (scripts/generate-icons.mjs) a partir de scripts/icons/*.b64.
+public/icon-*.png

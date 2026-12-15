@@ -109,3 +109,20 @@ e preencha as três variáveis.
 ```bash
 npm run build
 ```
+
+## Instalar no celular (PWA)
+
+O Ritmo é um PWA completo: manifesto (`public/manifest.webmanifest`,
+tela cheia, `display: standalone`), ícones PNG 192/512 e maskable, e um
+service worker (`public/sw.js`) que cacheia só o app shell (HTML/CSS/JS/
+ícones). Para instalar no Android, abra o app no Chrome e use
+**⋮ → Adicionar à tela inicial** (ou **Instalar app**).
+
+- As chamadas de API (`/api/*`, Planilha) e de autenticação (Supabase)
+  **nunca** passam pelo cache: vão sempre para a rede. Offline, o app
+  abre com o shell em cache e os dados ficam no fallback local, como antes.
+- Os ícones PNG são gerados no build (`npm run build` dispara o
+  `prebuild`, `node scripts/generate-icons.mjs`), que decodifica
+  `scripts/icons/*.b64` para `public/icon-*.png`. O conector do GitHub só
+  aceita arquivos de texto, por isso os PNGs viajam como base64 e os
+  arquivos gerados estão no `.gitignore`.
