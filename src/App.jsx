@@ -526,6 +526,9 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
           <button type="button" className="close" onClick={requestClose} aria-label="Fechar"><X size={18} /></button>
         </div>
 
+        {/* O corpo rola; as ações ficam fixas no rodapé da folha, sempre
+            visíveis, em vez de sumirem para baixo da tela. */}
+        <div className="sheet-body">
         {confirmDiscard && (
           <div className="confirm-box" role="alert">
             Descartar o que você escreveu?
@@ -621,12 +624,6 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
         )}
 
         {error && <p className="field-error" role="alert" style={{ marginBottom: 12 }}>{error}</p>}
-        <div className="sheet-actions">
-          <button type="button" className="btn-secondary" onClick={requestClose} disabled={saving}>Cancelar</button>
-          <button type="button" className="btn-primary" onClick={save} disabled={!canSave || saving}>
-            {saving ? 'Salvando…' : <><Check size={18} /> {editingTask || editingHabit ? 'Salvar' : isTask ? 'Salvar tarefa' : 'Salvar hábito'}</>}
-          </button>
-        </div>
 
         {(editingTask || editingHabit) && (
           <div style={{ marginTop: 18 }}>
@@ -645,6 +642,14 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
             )}
           </div>
         )}
+        </div>
+
+        <div className="sheet-actions">
+          <button type="button" className="btn-secondary" onClick={requestClose} disabled={saving}>Cancelar</button>
+          <button type="button" className="btn-primary" onClick={save} disabled={!canSave || saving}>
+            {saving ? 'Salvando…' : <><Check size={18} /> {editingTask || editingHabit ? 'Salvar' : isTask ? 'Salvar tarefa' : 'Salvar hábito'}</>}
+          </button>
+        </div>
       </div>
     </div>
   )
@@ -1128,13 +1133,13 @@ export default function App() {
             <div className="row">
               <span className="grow">Tarefas</span>
               <span className="value">
-                {todayTasks.length === 0 ? 'Nenhuma para hoje' : `${doneTasksToday} de ${todayTasks.length} · faltam ${remainingTasksToday}`}
+                {todayTasks.length === 0 ? 'Nenhuma para hoje' : remainingTasksToday === 0 ? `${doneTasksToday} de ${todayTasks.length} · todas feitas` : `${doneTasksToday} de ${todayTasks.length} · faltam ${remainingTasksToday}`}
               </span>
             </div>
             <div className="row">
               <span className="grow">Hábitos</span>
               <span className="value">
-                {habitsToday.length === 0 ? 'Nenhum para hoje' : `${habitsDoneToday} de ${habitsToday.length} · faltam ${remainingHabitsToday}`}
+                {habitsToday.length === 0 ? 'Nenhum para hoje' : remainingHabitsToday === 0 ? `${habitsDoneToday} de ${habitsToday.length} · todos feitos` : `${habitsDoneToday} de ${habitsToday.length} · faltam ${remainingHabitsToday}`}
               </span>
             </div>
 
@@ -1240,7 +1245,7 @@ export default function App() {
               <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
             </div>
             <div className="row">
-              <Bell size={22} /><span className="grow">Notificações</span><span className="value">Ativadas</span>
+              <Bell size={22} /><span className="grow">Notificações</span><span className="value">No aplicativo</span>
             </div>
             <div className="row">
               <RefreshCw size={22} /><span className="grow">Sincronização</span>
@@ -1265,9 +1270,10 @@ export default function App() {
                   {last7.map((d) => (
                     <div key={d.date} className="bar-col">
                       <span className="bar-value">{d.done}/{d.total}</span>
-                      {/* A altura mostra a proporção feita, não o total: antes
-                          todas as barras tinham a mesma altura mesmo com 0/1. */}
-                      <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${d.total === 0 ? 4 : Math.max(4, (d.done / d.total) * 64)}px` }} />
+                      {/* A altura mostra a proporção feita, não o total, e
+                          dias sem nada feito têm uma barra mínima visível
+                          (12px), em vez de um risquinho quase invisível. */}
+                      <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${d.total === 0 ? 4 : d.done === 0 ? 12 : Math.max(16, (d.done / d.total) * 64)}px` }} />
                       <span className="bar-label">{d.date === today ? 'Hoje' : `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}</span>
                     </div>
                   ))}
@@ -1291,7 +1297,7 @@ export default function App() {
                         {streak > 0 && ` · ${streak} ${streak === 1 ? 'dia' : 'dias'} seguidos`}
                       </div>
                     </div>
-                    <span className="tag">{streak}</span>
+                    <span className="tag">Sequência {streak} {streak === 1 ? 'dia' : 'dias'}</span>
                   </div>
                 )
               })}
@@ -1303,7 +1309,7 @@ export default function App() {
                 ? 'Planilha Google (sincronizado)'
                 : 'neste aparelho (conecte a planilha nas variáveis da Vercel para sincronizar)'}
               <br />
-              <span className="muted">Ritmo 1.0 · Os dados começam vazios e são seus.</span>
+              <span className="muted">Ritmo 1.0</span>
             </div>
           </>
         )}
@@ -1319,15 +1325,13 @@ export default function App() {
           <button type="button" className={tab === 'tarefas' ? 'active' : ''} aria-current={tab === 'tarefas' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('tarefas') }}>
             <ListChecks size={24} strokeWidth={1.8} />Tarefas
           </button>
-          {/* O slot do FAB existe em todas as abas — vazio no Início — para a
-              largura dos botões não mudar ao trocar de aba. */}
+          {/* O botão + aparece em todas as abas, incluindo o Início: antes
+              ele sumia no Início e voltava nas outras, o que confundia. */}
           <div className="fab-slot">
-            {tab !== 'hoje' && (
-              <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
-                onClick={() => { setDetail(null); setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' }) }}>
-                <Plus />
-              </button>
-            )}
+            <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
+              onClick={() => { setDetail(null); setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' }) }}>
+              <Plus />
+            </button>
           </div>
           <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('habitos') }}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
