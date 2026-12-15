@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.ivan3287.ritmo",
+      "sha256_cert_fingerprints": ["C0:EC:35:0C:B8:D0:6B:27:9A:F1:A6:A1:5F:28:CE:45:98:35:78:A9:76:DE:32:DE:DC:FB:A6:9E:31:D6:3A:2C"]
+    }
+  }
+]
