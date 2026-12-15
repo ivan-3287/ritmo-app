@@ -142,6 +142,13 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .avatar.lg { width: 52px; height: 52px; font-size: 19px; }
 .avatar-img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; display: block; }
 .avatar-img.lg { width: 52px; height: 52px; }
+/* Avatar do Perfil tocável, padrão de app: distintivo de câmera no canto. */
+.avatar-edit { position: relative; display: inline-block; flex: none; cursor: pointer; }
+.avatar-badge {
+  position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--ink); color: #fff; display: grid; place-items: center; border: 2px solid #fff;
+}
+.avatar-edit:active { opacity: 0.7; }
 .hello { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; margin: 10px 0 6px; line-height: 1.15; }
 .hello-sub { font-size: 15px; color: var(--gray); margin: 0; line-height: 1.45; }
 .metrics { display: flex; align-items: center; margin: 26px 0 8px; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -204,6 +211,7 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .profile-head { display: flex; align-items: center; gap: 14px; padding: 20px 0 18px; border-bottom: 1px solid var(--line); }
 .profile-head b { font-size: 17px; display: block; }
 .profile-head span { font-size: 14px; color: var(--gray); }
+.profile-head .avatar-hint { display: block; font-size: 12px; color: var(--faint); margin-top: 2px; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; min-height: 48px; }
 .row:active { opacity: 0.6; }
 .row svg { color: var(--gray); flex: none; }

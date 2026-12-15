@@ -1228,8 +1228,12 @@ export default function App() {
           <>
             <h1 className="page-title">Perfil</h1>
             <div className="profile-head">
-              <AvatarView url={avatarUrl} name={auth.name} large />
-              <div><b>{auth.name || 'Ivan'}</b><span>{auth.email || 'Explorar sem conta'}</span></div>
+              <label className="avatar-edit" title="Alterar foto de perfil">
+                <AvatarView url={avatarUrl} name={auth.name} large />
+                <span className="avatar-badge" aria-hidden="true"><Camera size={13} /></span>
+                <input type="file" accept="image/*" hidden onChange={(e) => { handleAvatarFile(e.target.files?.[0]); e.target.value = '' }} />
+              </label>
+              <div><b>{auth.name || 'Ivan'}</b><span>{auth.email || 'Explorar sem conta'}</span><span className="avatar-hint">Toque na foto para alterar</span></div>
             </div>
             <div className="row photo-row" style={{ minHeight: 48 }}>
               <Camera size={22} /><span className="grow">Foto de perfil</span>
