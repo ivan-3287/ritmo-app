@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell, Check, ChevronRight, CircleUserRound, Contrast, Eye, EyeOff,
   Home, ListChecks, LogOut, Plus, RefreshCw, Repeat, Trash2, X
@@ -286,6 +286,16 @@ function AuthView({ onEnter }) {
 /* ---------- Linhas ---------- */
 function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
   const overdue = isOverdue(task, today)
+  // Excluir em dois toques: o primeiro pede confirmação na própria linha e
+  // volta sozinho depois de 3 s; o segundo exclui de verdade.
+  const [confirming, setConfirming] = useState(false)
+  const confirmTimer = useRef(null)
+  useEffect(() => () => { if (confirmTimer.current) clearTimeout(confirmTimer.current) }, [])
+  const askDelete = () => {
+    setConfirming(true)
+    if (confirmTimer.current) clearTimeout(confirmTimer.current)
+    confirmTimer.current = setTimeout(() => setConfirming(false), 3000)
+  }
   return (
     <div className={`task ${task.done ? 'done' : ''}`}>
       <button className="check" onClick={() => onToggle(task)} aria-pressed={task.done}
@@ -300,7 +310,11 @@ function TaskRow({ task, today, onToggle, onEdit, onDelete, showDelete }) {
         </div>
       </button>
       {showDelete && (
-        <button className="del" onClick={() => onDelete(task)} aria-label="Excluir tarefa"><Trash2 size={17} /></button>
+        confirming ? (
+          <button className="del confirming" onClick={() => onDelete(task)}>Excluir?</button>
+        ) : (
+          <button className="del" onClick={askDelete} aria-label="Excluir tarefa"><Trash2 size={17} /></button>
+        )
       )}
     </div>
   )
@@ -370,18 +384,82 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
   const [due, setDue] = useState(editingTask ? (editingTask.due_date || '') : today)
   const [weekdays, setWeekdays] = useState(editingHabit ? parseWeekdays(editingHabit.weekdays) : [0, 1, 2, 3, 4, 5, 6])
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
   const isTask = kind === 'tarefa'
   const toggleDay = (n) => setWeekdays((w) => (w.includes(n) ? w.filter((d) => d !== n) : [...w, n].sort()))
   const canSave = title.trim() && (isTask || weekdays.length > 0)
+  // Tem algo escrito que ainda não foi salvo? Fechar nesse caso pede
+  // confirmação, em vez de jogar o texto fora sem avisar.
+  const initialTitle = editingTask?.title || editingHabit?.name || ''
+  const initialNotes = editingTask?.notes || ''
+  const initialDue = editingTask ? (editingTask.due_date || '') : today
+  const initialWeekdays = editingHabit ? parseWeekdays(editingHabit.weekdays) : [0, 1, 2, 3, 4, 5, 6]
+  const dirty = title !== initialTitle || notes !== initialNotes || due !== initialDue
+    || JSON.stringify([...weekdays].sort()) !== JSON.stringify([...initialWeekdays].sort())
 
-  const save = () => {
-    if (!canSave) return
-    if (isTask) onSaveTask({ title: title.trim(), notes: notes.trim(), due_date: due || null })
-    else onSaveHabit({ name: title.trim(), weekdays })
+  // Botão voltar do Android fecha a folha, como num app nativo — em vez de
+  // sair do app. A folha empilha um estado no histórico ao abrir; o voltar
+  // desfaz esse estado e fecha a folha.
+  const pushedRef = useRef(false)
+  const closingRef = useRef(false)
+  useEffect(() => {
+    try {
+      window.history.pushState({ ritmoSheet: true }, '')
+      pushedRef.current = true
+    } catch { /* sem histórico: o voltar continua como antes */ }
+    const onPop = () => {
+      if (closingRef.current) { closingRef.current = false; return }
+      onClose()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const doClose = () => {
+    if (pushedRef.current) {
+      closingRef.current = true
+      try { window.history.back() } catch { /* segue sem histórico */ }
+    }
+    onClose()
+  }
+  const requestClose = () => {
+    if (saving) return
+    if (dirty) { setConfirmDiscard(true); return }
+    doClose()
+  }
+
+  const save = async () => {
+    if (!canSave || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      if (isTask) await onSaveTask({ title: title.trim(), notes: notes.trim(), due_date: due || null })
+      else await onSaveHabit({ name: title.trim(), weekdays })
+    } catch {
+      // A folha fica aberta e mostra o motivo, em vez de fechar como se
+      // tivesse salvo ou de não acontecer nada.
+      setError('Não foi possível salvar. Verifique a conexão e tente novamente.')
+      setSaving(false)
+    }
+  }
+
+  const remove = async () => {
+    if (saving) return
+    setSaving(true)
+    setError('')
+    try {
+      if (editingTask) await onDeleteTask()
+      else await onDeleteHabit()
+    } catch {
+      setError('Não foi possível excluir. Verifique a conexão e tente novamente.')
+      setSaving(false)
+    }
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
+    <div className="overlay" onClick={requestClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="grabber" />
         <div className="sheet-head">
@@ -389,8 +467,18 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
             <p className="kicker">{editingTask || editingHabit ? 'Editar' : isTask ? 'Nova tarefa' : 'Novo hábito'}</p>
             <h2>{editingTask ? 'Editar tarefa' : editingHabit ? 'Editar hábito' : isTask ? 'Adicionar ao dia' : 'Criar um hábito'}</h2>
           </div>
-          <button type="button" className="close" onClick={onClose} aria-label="Fechar"><X size={18} /></button>
+          <button type="button" className="close" onClick={requestClose} aria-label="Fechar"><X size={18} /></button>
         </div>
+
+        {confirmDiscard && (
+          <div className="confirm-box" role="alert">
+            Descartar o que você escreveu?
+            <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
+              <button className="btn-primary" style={{ marginTop: 0 }} onClick={doClose}>Descartar</button>
+              <button className="btn-secondary" style={{ marginTop: 0 }} onClick={() => setConfirmDiscard(false)}>Continuar editando</button>
+            </div>
+          </div>
+        )}
 
         {!editingTask && !editingHabit && (
           <div className="segmented" aria-label="Tipo de item">
@@ -401,9 +489,9 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
 
         <div className="field">
           <label htmlFor="sheet-title">{isTask ? 'O que você precisa fazer? *' : 'Qual hábito você quer criar? *'}</label>
-          <input className="input" id="sheet-title" type="text" autoFocus maxLength={isTask ? 120 : 80}
+          <input className="input" id="sheet-title" type="text" autoFocus={!editingTask && !editingHabit} maxLength={isTask ? 120 : 80}
             placeholder={isTask ? 'Ex.: Revisar a proposta' : 'Ex.: Meditar por 10 minutos'}
-            value={title} onChange={(e) => setTitle(e.target.value)} />
+            value={title} onChange={(e) => setTitle(e.target.value)} enterKeyHint="done" />
           <div className="count">{title.length}/{isTask ? 120 : 80}</div>
         </div>
 
@@ -415,8 +503,8 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
                 <button type="button" className={`chip ${due === today ? 'active' : ''}`} onClick={() => setDue(today)}>Hoje</button>
                 <button type="button" className={`chip ${due === addDaysStr(today, 1) ? 'active' : ''}`} onClick={() => setDue(addDaysStr(today, 1))}>Amanhã</button>
                 <button type="button" className={`chip ${due === '' ? 'active' : ''}`} onClick={() => setDue('')}>Sem data</button>
-                <input className="input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Escolher data" style={{ width: 'auto', flex: 1, minWidth: 150 }} />
               </div>
+              <input className="input date-input" type="date" value={due} onChange={(e) => setDue(e.target.value)} aria-label="Escolher data" />
             </div>
             <div className="field">
               <label htmlFor="sheet-notes">Observações (opcional)</label>
@@ -442,10 +530,11 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
           </div>
         )}
 
+        {error && <p className="field-error" role="alert" style={{ marginBottom: 12 }}>{error}</p>}
         <div className="sheet-actions">
-          <button type="button" className="btn-secondary" onClick={onClose}>Cancelar</button>
-          <button type="button" className="btn-primary" onClick={save} disabled={!canSave}>
-            <Check size={18} /> {editingTask || editingHabit ? 'Salvar' : isTask ? 'Salvar tarefa' : 'Salvar hábito'}
+          <button type="button" className="btn-secondary" onClick={requestClose} disabled={saving}>Cancelar</button>
+          <button type="button" className="btn-primary" onClick={save} disabled={!canSave || saving}>
+            {saving ? 'Salvando…' : <><Check size={18} /> {editingTask || editingHabit ? 'Salvar' : isTask ? 'Salvar tarefa' : 'Salvar hábito'}</>}
           </button>
         </div>
 
@@ -459,8 +548,8 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
               <div className="confirm-box">
                 Excluir {editingTask ? 'esta tarefa' : 'este hábito'}? Não dá para desfazer.
                 <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-                  <button className="btn-primary" style={{ marginTop: 0 }} onClick={() => { editingTask ? onDeleteTask() : onDeleteHabit() }}>Excluir mesmo</button>
-                  <button className="btn-secondary" style={{ marginTop: 0 }} onClick={() => setConfirmDelete(false)}>Manter</button>
+                  <button className="btn-primary" style={{ marginTop: 0 }} onClick={remove} disabled={saving}>{saving ? 'Excluindo…' : 'Excluir mesmo'}</button>
+                  <button className="btn-secondary" style={{ marginTop: 0 }} onClick={() => setConfirmDelete(false)} disabled={saving}>Manter</button>
                 </div>
               </div>
             )}
@@ -480,8 +569,19 @@ export default function App() {
   const [checks, setChecks] = useState([])
   const [dbConfigured, setDbConfigured] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [offline, setOffline] = useState(false)
+  const [notice, setNotice] = useState('')
+  const noticeTimer = useRef(null)
   const [taskFilter, setTaskFilter] = useState('todas')
   const [sheet, setSheet] = useState(null) // null | {kind, task?} | {kind, habit?}
+
+  // Aviso temporário no pé da tela (toast), para erros de rede e afins.
+  const showNotice = (text) => {
+    setNotice(text)
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+    noticeTimer.current = setTimeout(() => setNotice(''), 3500)
+  }
+  useEffect(() => () => { if (noticeTimer.current) clearTimeout(noticeTimer.current) }, [])
 
   const reload = async () => {
     const data = await api.loadAll()
@@ -489,8 +589,12 @@ export default function App() {
     setHabits(data.habits)
     setChecks(data.checks)
     setDbConfigured(data.configured)
+    setOffline(Boolean(data.offline))
     setLoading(false)
   }
+  // Trocar de aba volta ao topo, como num app nativo — antes a rolagem da
+  // aba anterior continuava valendo na nova aba.
+  useEffect(() => { window.scrollTo(0, 0) }, [tab])
   // Sessão real (Supabase) quando configurado; senão, entrada local de antes.
   // A assinatura dos eventos vem ANTES de ler a sessão: o evento de
   // recuperação (PASSWORD_RECOVERY) pode disparar no instante em que o
@@ -607,18 +711,35 @@ export default function App() {
   const maxTotal7 = Math.max(1, ...last7.map((d) => d.total))
 
   const handleToggleTask = async (task) => {
-    const updated = await api.toggleTask(task)
-    setTasks((ts) => ts.map((t) => (t.id === task.id ? updated : t)))
+    try {
+      const updated = await api.toggleTask(task)
+      setTasks((ts) => ts.map((t) => (t.id === task.id ? updated : t)))
+    } catch {
+      showNotice('Não foi possível atualizar a tarefa. Tente novamente.')
+    }
   }
   const handleToggleCheck = async (habitId, date) => {
-    const checked = await api.toggleCheck(habitId, date)
-    setChecks((cs) => checked
-      ? [...cs, { id: `local-${Date.now()}`, habit_id: habitId, date, created_at: new Date().toISOString() }]
-      : cs.filter((c) => !(c.habit_id === habitId && c.date === date)))
+    try {
+      const checked = await api.toggleCheck(habitId, date)
+      setChecks((cs) => checked
+        ? [...cs, { id: `local-${Date.now()}`, habit_id: habitId, date, created_at: new Date().toISOString() }]
+        : cs.filter((c) => !(c.habit_id === habitId && c.date === date)))
+    } catch {
+      showNotice('Não foi possível marcar o hábito. Tente novamente.')
+    }
   }
   const deleteTaskById = async (id) => {
     await api.deleteTask(id)
     setTasks((ts) => ts.filter((t) => t.id !== id))
+  }
+  // Excluir pela lista mostra o aviso se falhar; excluir pela folha mostra
+  // o erro dentro da folha (o erro sobe até o ItemSheet).
+  const handleDeleteTaskFromList = async (task) => {
+    try {
+      await deleteTaskById(task.id)
+    } catch {
+      showNotice('Não foi possível excluir a tarefa. Tente novamente.')
+    }
   }
   const saveTask = async (values) => {
     const task = sheet?.task
@@ -678,8 +799,13 @@ export default function App() {
     <div className="app">
       <main className="content">
         {loading ? (
-          <div className="loading">Carregando…</div>
-        ) : tab === 'hoje' ? (
+          <div className="loading-skeleton" aria-label="Carregando"><i /><i /><i /><i /></div>
+        ) : (
+          <>
+            {!loading && offline && (
+              <p className="offline-note">Sem conexão — mostrando os dados salvos neste aparelho. Eles sincronizam quando a internet voltar.</p>
+            )}
+            {tab === 'hoje' ? (
           <>
             <div className="topbar">
               <span className="date">{dateLabelCap}</span>
@@ -731,7 +857,7 @@ export default function App() {
               <p className="empty">{taskFilter === 'feitas' ? 'Nada concluído ainda.' : 'Nenhuma tarefa aberta. Bom trabalho.'}</p>
             ) : filteredTasks.map((t) => (
               <TaskRow key={t.id} task={t} today={today} onToggle={handleToggleTask}
-                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={deleteTaskById} showDelete />
+                onEdit={(task) => setSheet({ kind: 'tarefa', task })} onDelete={handleDeleteTaskFromList} showDelete />
             ))}
           </>
         ) : tab === 'habitos' ? (
@@ -820,14 +946,16 @@ export default function App() {
             </div>
           </>
         )}
+      </>
+    )}
       </main>
 
       <nav className="bottombar" aria-label="Navegação principal">
         <div className="nav">
-          <button type="button" className={tab === 'hoje' ? 'active' : ''} onClick={() => setTab('hoje')}>
+          <button type="button" className={tab === 'hoje' ? 'active' : ''} aria-current={tab === 'hoje' ? 'page' : undefined} onClick={() => setTab('hoje')}>
             <Home size={24} strokeWidth={1.8} />Hoje
           </button>
-          <button type="button" className={tab === 'tarefas' ? 'active' : ''} onClick={() => setTab('tarefas')}>
+          <button type="button" className={tab === 'tarefas' ? 'active' : ''} aria-current={tab === 'tarefas' ? 'page' : undefined} onClick={() => setTab('tarefas')}>
             <ListChecks size={24} strokeWidth={1.8} />Tarefas
           </button>
           {tab !== 'hoje' && (
@@ -838,20 +966,22 @@ export default function App() {
               </button>
             </div>
           )}
-          <button type="button" className={tab === 'habitos' ? 'active' : ''} onClick={() => setTab('habitos')}>
+          <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => setTab('habitos')}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
           </button>
-          <button type="button" className={tab === 'perfil' ? 'active' : ''} onClick={() => setTab('perfil')}>
+          <button type="button" className={tab === 'perfil' ? 'active' : ''} aria-current={tab === 'perfil' ? 'page' : undefined} onClick={() => setTab('perfil')}>
             <CircleUserRound size={24} strokeWidth={1.8} />Perfil
           </button>
         </div>
       </nav>
 
+      {notice && <div className="toast" role="status">{notice}</div>}
+
       {sheet && (
         <ItemSheet sheet={sheet} today={today}
           onClose={() => setSheet(null)}
           onSaveTask={saveTask} onSaveHabit={saveHabit}
-          onDeleteTask={() => { deleteTaskById(sheet.task.id); setSheet(null) }}
+          onDeleteTask={async () => { await deleteTaskById(sheet.task.id); setSheet(null) }}
           onDeleteHabit={deleteHabit} />
       )}
     </div>
