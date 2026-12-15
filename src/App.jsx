@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Bell, Check, ChevronRight, CircleUserRound, Contrast, Eye, EyeOff,
+  Bell, Check, CircleUserRound, Contrast, Eye, EyeOff,
   Home, ListChecks, LogOut, Plus, RefreshCw, Repeat, Trash2, X
 } from 'lucide-react'
 import {
@@ -881,16 +881,13 @@ export default function App() {
             </div>
             <div className="row">
               <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
-              <ChevronRight className="chev" size={18} />
             </div>
             <div className="row">
               <Bell size={22} /><span className="grow">Notificações</span><span className="value">Ativadas</span>
-              <ChevronRight className="chev" size={18} />
             </div>
             <div className="row">
               <RefreshCw size={22} /><span className="grow">Sincronização</span>
               <span className="value">{dbConfigured ? 'Google Planilhas' : 'Neste aparelho'}</span>
-              <ChevronRight className="chev" size={18} />
             </div>
             <button type="button" className="row danger" onClick={logout}>
               <LogOut size={22} /><span className="grow">Sair</span>
