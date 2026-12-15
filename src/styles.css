@@ -111,7 +111,7 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 
 /* ---------- Hoje ---------- */
 .topbar { display: flex; align-items: center; justify-content: space-between; padding: 20px 0 4px; }
-.topbar .date { font-size: 14px; color: var(--gray); font-weight: 500; text-transform: capitalize; }
+.topbar .date { font-size: 14px; color: var(--gray); font-weight: 500; }
 .avatar { width: 38px; height: 38px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; display: grid; place-items: center; flex: none; }
 .avatar.lg { width: 56px; height: 56px; font-size: 20px; }
 .hello { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; margin: 10px 0 6px; line-height: 1.15; }
