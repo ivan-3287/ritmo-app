@@ -27,3 +27,38 @@ export function getSupabase() {
   }
   return client
 }
+
+// ---- Recuperação de senha ----
+// O link de recuperação do Supabase chega com `#access_token=...&type=recovery`
+// na URL. O cliente Supabase lê esse hash e dispara o evento
+// PASSWORD_RECOVERY — mas esse evento pode disparar antes de qualquer
+// componente assinar onAuthStateChange, e a sessão já fica gravada.
+// Por isso marcamos a recuperação num sinal persistente (sessionStorage)
+// no momento em que a página carrega, ANTES de o cliente ser criado, para
+// o App nunca confundir uma sessão de recuperação com um login normal.
+// O sinal só é limpo quando a nova senha é salva (updatePassword) ou quando
+// o usuário abandona a recuperação e sai.
+const RECOVERY_KEY = 'ritmo-password-recovery'
+
+export function isPasswordRecoveryPending() {
+  try { return sessionStorage.getItem(RECOVERY_KEY) === '1' } catch { return false }
+}
+
+export function markPasswordRecovery() {
+  try { sessionStorage.setItem(RECOVERY_KEY, '1') } catch { /* sem armazenamento */ }
+}
+
+export function clearPasswordRecovery() {
+  try { sessionStorage.removeItem(RECOVERY_KEY) } catch { /* sem armazenamento */ }
+}
+
+// Detecção na carga da página: roda na importação deste módulo, antes de
+// getSupabase() criar o cliente (que lê e pode limpar o hash da URL).
+try {
+  if (typeof window !== 'undefined') {
+    const hash = new URLSearchParams(window.location.hash.slice(1))
+    if (hash.get('type') === 'recovery' && hash.get('access_token')) {
+      markPasswordRecovery()
+    }
+  }
+} catch { /* URL inválida: ignora */ }

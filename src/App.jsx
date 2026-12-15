@@ -12,7 +12,8 @@ import * as api from './api.js'
 import {
   getSessionUser, onAuthChange, signOut as supabaseSignOut, getAccessToken,
   signUp, signIn, signInWithGoogle, sendPasswordReset, updatePassword,
-  supabaseConfigured
+  applyRecoveryLink, supabaseConfigured, isPasswordRecoveryPending,
+  clearPasswordRecovery
 } from './auth.js'
 
 const AUTH_KEY = 'ritmo-auth-v1'
@@ -39,26 +40,37 @@ function BrandMark() {
 
 /* ---------- Entrar / Criar conta / Recuperar senha (Supabase Auth quando configurado) ---------- */
 function AuthView({ onEnter }) {
-  const [mode, setMode] = useState('entrar') // 'entrar' | 'criar' | 'recuperar' | 'nova-senha'
+  const real = supabaseConfigured
+  // Se a página abriu pelo link de recuperação, já começa no formulário de
+  // nova senha — não depende só do evento onAuthStateChange, que pode ter
+  // disparado antes desta tela existir.
+  const [mode, setMode] = useState(() => (real && isPasswordRecoveryPending() ? 'nova-senha' : 'entrar')) // 'entrar' | 'criar' | 'recuperar' | 'nova-senha'
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [pass, setPass] = useState('')
   const [pass2, setPass2] = useState('')
+  const [link, setLink] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [msg, setMsg] = useState('')
   const [msgKind, setMsgKind] = useState('info')
   const [busy, setBusy] = useState(false)
-  const real = supabaseConfigured
   const criar = mode === 'criar'
   const recuperar = mode === 'recuperar'
   const novaSenha = mode === 'nova-senha'
 
   // O link de recuperação do Supabase abre o app com uma sessão de
-  // recuperação: trocamos para o formulário de nova senha.
+  // recuperação: trocamos para o formulário de nova senha — e nunca entramos
+  // direto no app com essa sessão. Também cobre o caso de o evento já ter
+  // disparado antes desta tela montar: o sinal persistente já foi checado
+  // no estado inicial acima.
   useEffect(() => {
     if (!real) return undefined
+    if (isPasswordRecoveryPending()) { setMode('nova-senha'); setMsg('') }
     return onAuthChange((event) => {
       if (event === 'PASSWORD_RECOVERY') { setMode('nova-senha'); setMsg('') }
+      // A sessão de recuperação também pode chegar como SIGNED_IN (fluxo
+      // PKCE): continua sendo recuperação, não login normal.
+      if (event === 'SIGNED_IN' && isPasswordRecoveryPending()) { setMode('nova-senha'); setMsg('') }
     })
   }, [real])
 
@@ -117,6 +129,35 @@ function AuthView({ onEnter }) {
     setBusy(false)
     if (r?.error) say(r.error, 'error')
     // Sucesso: o Google redireciona de volta e a sessão entra sozinha.
+  }
+
+  // No APK (WebView), o link do e-mail abre no Chrome externo, e não dentro
+  // do app — então o usuário pode colar o link aqui e a sessão de
+  // recuperação passa a valer dentro do app.
+  const useLink = async () => {
+    if (!real || busy || !link.trim()) return
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await applyRecoveryLink(link.trim())
+      if (r.error) return say(r.error, 'error')
+      setLink('')
+      setMode('nova-senha')
+      say('Link reconhecido. Digite sua nova senha.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Abandonar a recuperação: limpa o sinal e sai da sessão de recuperação,
+  // para o app não entrar sozinho na próxima vez com ela.
+  const backToLogin = () => {
+    if (novaSenha) {
+      clearPasswordRecovery()
+      supabaseSignOut()
+    }
+    setMode('entrar')
+    setMsg('')
   }
 
   const title = criar ? 'Criar conta' : recuperar ? 'Recuperar senha' : novaSenha ? 'Nova senha' : 'Entrar'
@@ -188,6 +229,22 @@ function AuthView({ onEnter }) {
         <button type="submit" className="btn-primary" disabled={!canSubmit || busy}>
           {busy ? 'Aguarde…' : criar ? 'Criar conta' : recuperar ? 'Enviar link' : novaSenha ? 'Salvar nova senha' : 'Entrar'}
         </button>
+        {real && recuperar && (
+          <div style={{ marginTop: 20 }}>
+            <div className="divider"><span>ou</span></div>
+            <div className="field" style={{ marginTop: 16 }}>
+              <label htmlFor="auth-link">Já recebeu o link? Cole aqui para abrir no app</label>
+              <input className="input" id="auth-link" type="url" placeholder="Cole o link do e-mail" autoComplete="off"
+                value={link} onChange={(e) => setLink(e.target.value)} />
+            </div>
+            <button type="button" className="btn-secondary" onClick={useLink} disabled={!link.trim() || busy}>
+              Usar link
+            </button>
+            <p className="section-sub" style={{ marginTop: 10 }}>
+              Útil no aplicativo instalado: o link do e-mail abre no navegador, e colando aqui a recuperação passa a valer dentro do app.
+            </p>
+          </div>
+        )}
         {real && !recuperar && !novaSenha && (
           <>
             <div className="divider"><span>ou</span></div>
@@ -208,7 +265,7 @@ function AuthView({ onEnter }) {
         {recuperar || novaSenha ? (
           <>
             Lembrou a senha?{' '}
-            <button type="button" onClick={() => { setMode('entrar'); setMsg('') }}>Voltar para o login</button>
+            <button type="button" onClick={backToLogin}>Voltar para o login</button>
           </>
         ) : criar ? (
           <>
@@ -435,11 +492,38 @@ export default function App() {
     setLoading(false)
   }
   // Sessão real (Supabase) quando configurado; senão, entrada local de antes.
+  // A assinatura dos eventos vem ANTES de ler a sessão: o evento de
+  // recuperação (PASSWORD_RECOVERY) pode disparar no instante em que o
+  // cliente lê a URL, e perdê-lo era parte do bug.
   useEffect(() => {
     let unsub = () => {}
+    const handleAuth = async (event, u, sess) => {
+      // Sessão de recuperação NÃO é login: o usuário ainda precisa trocar a
+      // senha. Mantém a tela de login (que abre no formulário de nova senha)
+      // e não entra no app, não carrega dados nem troca de aba.
+      if (event === 'PASSWORD_RECOVERY') {
+        api.setAuthContext({})
+        setAuth(null)
+        return
+      }
+      if (event === 'SIGNED_IN' && u) {
+        if (isPasswordRecoveryPending()) return
+        api.setAuthContext({ userId: u.id, token: sess?.access_token })
+        setAuth(u)
+        setTab('hoje')
+        await reload()
+      } else if (event === 'SIGNED_OUT') {
+        api.setAuthContext({})
+        setAuth(null)
+      }
+    }
     ;(async () => {
+      unsub = onAuthChange(handleAuth)
       const { user, session } = await getSessionUser()
-      if (user) {
+      // Na carga inicial, uma sessão de recuperação também não entra no app:
+      // o AuthView abre no formulário de nova senha (o sinal persistente
+      // cobre o caso de o evento já ter disparado antes da assinatura).
+      if (user && !isPasswordRecoveryPending()) {
         const token = session?.access_token || (await getAccessToken())
         api.setAuthContext({ userId: user.id, token })
         setAuth(user)
@@ -447,17 +531,6 @@ export default function App() {
         const local = loadAuth()
         if (local) setAuth(local)
       }
-      unsub = onAuthChange(async (event, u, sess) => {
-        if (event === 'SIGNED_IN' && u) {
-          api.setAuthContext({ userId: u.id, token: sess?.access_token })
-          setAuth(u)
-          setTab('hoje')
-          await reload()
-        } else if (event === 'SIGNED_OUT') {
-          api.setAuthContext({})
-          setAuth(null)
-        }
-      })
       await reload()
     })()
     return () => unsub()

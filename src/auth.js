@@ -4,7 +4,10 @@
 // Planilha nem pelo código do Ritmo: ficam criptografadas no Supabase.
 // Quando o Supabase não está configurado, cada função devolve
 // { notConfigured: true } e o App usa a entrada local de antes.
-import { getSupabase, supabaseConfigured } from './supabase.js'
+import { getSupabase, supabaseConfigured, markPasswordRecovery, clearPasswordRecovery } from './supabase.js'
+
+// Reexportado para o App: o sinal de recuperação pendente.
+export { isPasswordRecoveryPending, clearPasswordRecovery } from './supabase.js'
 
 export { supabaseConfigured }
 
@@ -51,6 +54,11 @@ export function onAuthChange(cb) {
   const sb = getSupabase()
   if (!sb) return () => {}
   const { data } = sb.auth.onAuthStateChange((event, session) => {
+    // O evento de recuperação pode ser o único sinal de que a sessão atual
+    // veio do link de redefinir senha (ex.: fluxo PKCE, com ?code= na URL).
+    // Marca o sinal persistente para o App não entrar direto no app.
+    if (event === 'PASSWORD_RECOVERY') markPasswordRecovery()
+    if (event === 'SIGNED_OUT') clearPasswordRecovery()
     cb(event, toUser(session?.user), session || null)
   })
   return () => data.subscription.unsubscribe()
@@ -107,7 +115,45 @@ export async function updatePassword(password) {
   if (!sb) return { notConfigured: true }
   const { data, error } = await sb.auth.updateUser({ password })
   if (error) return { error: ptError(error) }
+  // Senha nova salva: a recuperação terminou, então o usuário pode entrar.
+  clearPasswordRecovery()
   return { user: toUser(data.user) }
+}
+
+// Aplica um link de recuperação colado pelo usuário (caso do APK WebView:
+// o link do e-mail abre no Chrome externo, e não dentro do app). Extrai os
+// dados da URL e estabelece a sessão de recuperação no cliente do app, sem
+// precisar abrir o link no navegador do app. Aceita tanto o fluxo implícito
+// (#access_token=...&type=recovery) quanto o PKCE (?code=...).
+export async function applyRecoveryLink(rawUrl) {
+  const sb = getSupabase()
+  if (!sb) return { notConfigured: true }
+  let url
+  try {
+    url = new URL(String(rawUrl || '').trim())
+  } catch {
+    return { error: 'Cole o link completo recebido por e-mail.' }
+  }
+  const code = url.searchParams.get('code')
+  if (code) {
+    const { data, error } = await sb.auth.exchangeCodeForSession(code)
+    if (error) return { error: ptError(error) }
+    markPasswordRecovery()
+    return { user: toUser(data.session?.user) }
+  }
+  const hash = new URLSearchParams(url.hash.slice(1))
+  const accessToken = hash.get('access_token')
+  const refreshToken = hash.get('refresh_token')
+  if (hash.get('type') === 'recovery' && accessToken && refreshToken) {
+    const { data, error } = await sb.auth.setSession({
+      access_token: accessToken,
+      refresh_token: refreshToken
+    })
+    if (error) return { error: ptError(error) }
+    markPasswordRecovery()
+    return { user: toUser(data.session?.user) }
+  }
+  return { error: 'Não encontrei os dados de recuperação nesse link. Cole o link completo do e-mail.' }
 }
 
 export async function signOut() {
