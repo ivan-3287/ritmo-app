@@ -22,8 +22,10 @@ export function weekdayOf(dateStr) {
 }
 
 export function longDateStr(date = new Date()) {
+  // Sem o ano: "terça-feira, 15 de dezembro" cabe numa linha no topo do
+  // Início em 360px, entre o avatar e o sino. O ano é óbvio no contexto.
   return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
+    timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long'
   }).format(date)
 }
 

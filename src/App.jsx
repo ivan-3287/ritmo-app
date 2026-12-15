@@ -524,7 +524,7 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
           <>
             <div className="field">
               <label>Prioridade</label>
-              <div className="chips">
+              <div className="chip-grid">
                 {PRIORITIES.map((p) => (
                   <button key={p.id} type="button" className={`chip ${priority === p.id ? 'active' : ''}`} onClick={() => setPriority(p.id)}>{p.label}</button>
                 ))}
@@ -532,7 +532,7 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
             </div>
             <div className="field">
               <label>Categoria</label>
-              <div className="chips">
+              <div className="chip-grid">
                 {CATEGORIES.map((c) => (
                   <button key={c} type="button" className={`chip ${category === c ? 'active' : ''}`} onClick={() => setCategory(c)}>{c}</button>
                 ))}
@@ -557,7 +557,7 @@ function ItemSheet({ sheet, today, onClose, onSaveTask, onSaveHabit, onDeleteTas
         ) : (
           <div className="field">
             <label>Com que frequência repetir?</label>
-            <div className="chips">
+            <div className="chip-grid">
               <button type="button" className={`chip ${freqMode === 'todos' ? 'active' : ''}`} onClick={() => setFreqMode('todos')}>Todos os dias</button>
               <button type="button" className={`chip ${freqMode === 'dias' ? 'active' : ''}`} onClick={() => setFreqMode('dias')}>Dias da semana</button>
               <button type="button" className={`chip ${freqMode === 'cada' ? 'active' : ''}`} onClick={() => setFreqMode('cada')}>A cada X dias</button>
@@ -665,7 +665,6 @@ function TaskDetail({ task, today, onClose, onToggle, onEdit, onDelete, onSubtas
         {task.done && task.done_at && <span>Concluída em {shortDateStr(task.done_at.slice(0, 10))}</span>}
       </div>
       {task.notes && <p className="detail-notes">{task.notes}</p>}
-      <div className="section-head"><h2>Concluir</h2></div>
       <div className="field">
         <label htmlFor="done-date">Data da conclusão</label>
         <input className="input date-input" id="done-date" type="date" value={doneDate}
@@ -674,7 +673,7 @@ function TaskDetail({ task, today, onClose, onToggle, onEdit, onDelete, onSubtas
       <button type="button" className="btn-primary" onClick={toggle} disabled={busy}>
         <Check size={18} /> {task.done ? 'Reabrir tarefa' : 'Concluir tarefa'}
       </button>
-      <div className="section-head"><h2>Subtarefas</h2><span>{doneCount} de {subs.length}</span></div>
+      <div className="section-head"><h2>Subtarefas</h2>{subs.length > 0 && <span>{doneCount} de {subs.length}</span>}</div>
       {subs.length === 0 && <p className="empty">Nenhuma subtarefa ainda.</p>}
       {subs.map((s) => (
         <div className="subtask" key={s.id}>
@@ -919,7 +918,6 @@ export default function App() {
       return { date, done, total: scheduled.length }
     })
   }, [habits, checks, today])
-  const maxTotal7 = Math.max(1, ...last7.map((d) => d.total))
 
   const handleToggleTask = async (task, doneDate) => {
     try {
@@ -1105,7 +1103,8 @@ export default function App() {
           <>
             <div className="detail-head" style={{ marginTop: 18 }}>
               <button type="button" className="icon-btn" onClick={() => { setDetail(null); setTab('hoje') }} aria-label="Voltar"><ChevronLeft size={22} /></button>
-              <h1 className="page-title" style={{ margin: 0 }}>Notificações</h1>
+              <h1 className="page-title" style={{ margin: 0, flex: 1, textAlign: 'center' }}>Notificações</h1>
+              <span className="spacer" aria-hidden="true" />
             </div>
             {(() => {
               const overdue = tasks.filter((t) => isOverdue(t, today))
@@ -1117,12 +1116,12 @@ export default function App() {
                 <>
                   {overdue.map((t) => (
                     <button key={t.id} className="row" type="button" onClick={() => setDetail({ kind: 'tarefa', id: t.id })}>
-                      <span className="grow"><b>{t.title}</b><br /><span className="muted">Tarefa atrasada · {dueLabel(t.due_date, today)}</span></span>
+                      <span className="grow"><span className="notif-title">{t.title}</span><span className="notif-sub">Tarefa atrasada · {dueLabel(t.due_date, today)}</span></span>
                     </button>
                   ))}
                   {pending.map((h) => (
                     <button key={h.id} className="row" type="button" onClick={() => setDetail({ kind: 'habito', id: h.id })}>
-                      <span className="grow"><b>{h.name}</b><br /><span className="muted">Hábito de hoje ainda não feito</span></span>
+                      <span className="grow"><span className="notif-title">{h.name}</span><span className="notif-sub">Hábito de hoje ainda não feito</span></span>
                     </button>
                   ))}
                 </>
@@ -1164,13 +1163,15 @@ export default function App() {
               <AvatarView url={avatarUrl} name={auth.name} large />
               <div><b>{auth.name || 'Ivan'}</b><span>{auth.email || 'Explorar sem conta'}</span></div>
             </div>
-            <div className="row" style={{ minHeight: 48 }}>
+            <div className="row photo-row" style={{ minHeight: 48 }}>
               <Camera size={22} /><span className="grow">Foto de perfil</span>
-              <label className="link" style={{ fontWeight: 700, color: 'var(--ink)', cursor: 'pointer' }}>
-                Trocar foto
-                <input type="file" accept="image/*" hidden onChange={(e) => { handleAvatarFile(e.target.files?.[0]); e.target.value = '' }} />
-              </label>
-              {avatarUrl && <button type="button" className="link" onClick={handleRemoveAvatar}>Remover</button>}
+              <span className="actions">
+                <label className="link" style={{ fontWeight: 700, color: 'var(--ink)', cursor: 'pointer' }}>
+                  Trocar foto
+                  <input type="file" accept="image/*" hidden onChange={(e) => { handleAvatarFile(e.target.files?.[0]); e.target.value = '' }} />
+                </label>
+                {avatarUrl && <button type="button" className="link" onClick={handleRemoveAvatar}>Remover</button>}
+              </span>
             </div>
             <div className="row">
               <Contrast size={22} /><span className="grow">Aparência</span><span className="value">Preto e branco</span>
@@ -1189,17 +1190,19 @@ export default function App() {
             <section className="section">
               <div className="section-head"><h2>Progresso</h2></div>
               <div className="metrics">
-                <div className="metric"><b>{doneTasks.length}</b><span>Tarefas concluídas</span></div>
+                <div className="metric"><b>{doneTasks.length}</b><span>Concluídas</span></div>
                 <div className="metric"><b>{openTasks.length}</b><span>Pendentes</span></div>
-                <div className="metric"><b>{bestOverallStreak}</b><span>Melhor sequência</span></div>
+                <div className="metric"><b>{bestOverallStreak}</b><span>Sequência</span></div>
               </div>
               <p className="section-sub" style={{ marginTop: 14 }}>Hábitos concluídos por dia — últimos 7 dias</p>
               <div className="bars">
                 {last7.map((d) => (
                   <div key={d.date} className="bar-col">
                     <span className="bar-value">{d.done}/{d.total}</span>
-                    <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${Math.max(4, (d.total / maxTotal7) * 64)}px` }} />
-                    <span className="bar-label">{d.date === today ? 'Hoje' : shortDateStr(d.date)}</span>
+                    {/* A altura mostra a proporção feita, não o total: antes
+                        todas as barras tinham a mesma altura mesmo com 0/1. */}
+                    <div className={`bar ${d.done > 0 ? 'has' : ''}`} style={{ height: `${d.total === 0 ? 4 : Math.max(4, (d.done / d.total) * 64)}px` }} />
+                    <span className="bar-label">{d.date === today ? 'Hoje' : `${d.date.slice(8, 10)}/${d.date.slice(5, 7)}`}</span>
                   </div>
                 ))}
               </div>
@@ -1248,14 +1251,16 @@ export default function App() {
           <button type="button" className={tab === 'tarefas' ? 'active' : ''} aria-current={tab === 'tarefas' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('tarefas') }}>
             <ListChecks size={24} strokeWidth={1.8} />Tarefas
           </button>
-          {tab !== 'hoje' && (
-            <div className="fab-slot">
+          {/* O slot do FAB existe em todas as abas — vazio no Início — para a
+              largura dos botões não mudar ao trocar de aba. */}
+          <div className="fab-slot">
+            {tab !== 'hoje' && (
               <button type="button" className="fab" aria-label={tab === 'habitos' ? 'Novo hábito' : 'Nova tarefa'}
                 onClick={() => { setDetail(null); setSheet({ kind: tab === 'habitos' ? 'habito' : 'tarefa' }) }}>
                 <Plus />
               </button>
-            </div>
-          )}
+            )}
+          </div>
           <button type="button" className={tab === 'habitos' ? 'active' : ''} aria-current={tab === 'habitos' ? 'page' : undefined} onClick={() => { setDetail(null); setTab('habitos') }}>
             <Repeat size={24} strokeWidth={1.8} />Hábitos
           </button>

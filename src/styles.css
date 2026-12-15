@@ -1,5 +1,5 @@
 /* Ritmo — visual preto e branco (Protótipo A aprovado).
-   Uma margem só (24px), uma tipografia só (28/16/14/12),
+   Uma margem só (20px), uma tipografia só (24/16/14/12),
    preto apenas no título, na ação principal e no concluído. */
 :root {
   --bg: #ffffff;
@@ -31,7 +31,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 
 .app { max-width: 640px; margin: 0 auto; min-height: 100dvh; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .content { padding: 0 var(--pad) 124px; }
-.loading { padding: 40px 0; text-align: center; color: var(--gray); font-size: 14px; }
 /* Esqueleto de carregamento: o app abre como app, não como página em branco. */
 .loading-skeleton { padding: 28px 0 0; display: grid; gap: 14px; }
 .loading-skeleton i { display: block; height: 16px; border-radius: 8px; background: var(--field); animation: pulse 1.2s ease-in-out infinite; }
@@ -78,7 +77,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .auth-foot { text-align: center; font-size: 14px; color: var(--gray); margin-top: 32px; }
 .auth-foot button { font-weight: 700; color: var(--ink); min-height: 36px; padding: 0 2px; }
 
-/* ---------- Campos e botões (56px, raio 14px) ---------- */
+/* ---------- Campos e botões (48px, raio 12px) ---------- */
 .field { margin-bottom: 16px; }
 .field label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 8px; }
 .field .label-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; }
@@ -110,13 +109,14 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .field .count { font-size: 12px; color: var(--gray); text-align: right; margin-top: 4px; }
 
 /* ---------- Hoje ---------- */
-.topbar { display: flex; align-items: center; gap: 12px; padding: 14px 0 2px; }
-.topbar .date { flex: 1; }
-.topbar-avatar { flex: none; display: grid; place-items: center; border-radius: 50%; }
+/* Grade fixa 44 | 1fr | 44: a data fica centrada de verdade entre o avatar
+   e o sino, sem espremer nem quebrar de linha. */
+.topbar { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; gap: 8px; padding: 14px 0 2px; }
+.topbar .date { font-size: 14px; color: var(--gray); font-weight: 500; text-align: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar-avatar { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .icon-btn { position: relative; width: 44px; height: 44px; flex: none; display: grid; place-items: center; color: var(--gray); border-radius: 12px; }
 .icon-btn:active { color: var(--ink); background: var(--field); }
 .bell-dot { position: absolute; top: 9px; right: 10px; width: 8px; height: 8px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); }
-.topbar .date { font-size: 14px; color: var(--gray); font-weight: 500; }
 .avatar { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; display: grid; place-items: center; flex: none; }
 .avatar.lg { width: 52px; height: 52px; font-size: 19px; }
 .avatar-img { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex: none; display: block; }
@@ -127,21 +127,23 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .metric { flex: 1; text-align: left; }
 .metric + .metric { border-left: 1px solid var(--line); padding-left: 18px; }
 .metric b { display: block; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
-.metric span { font-size: 12px; color: var(--gray); }
+.metric span { display: block; font-size: 12px; color: var(--gray); line-height: 1.3; white-space: nowrap; }
 .progress { height: 3px; background: var(--line); border-radius: 99px; margin: 18px 0 4px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--ink); border-radius: 99px; transition: width 0.35s ease; }
 .overview-note { font-size: 13px; color: var(--gray); margin: 8px 0 0; }
 .section { margin-top: 26px; }
-.section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24px 0 6px; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 24px 0 6px; }
 .section-head h2 { font-size: 17px; font-weight: 700; letter-spacing: -0.01em; margin: 0; }
-.section-head span { font-size: 13px; color: var(--faint); }
+.section-head span { font-size: 13px; color: var(--faint); white-space: nowrap; }
 .section-sub { font-size: 13px; color: var(--gray); margin: 2px 0 0; }
 
 /* ---------- Listas: tarefas e hábitos ---------- */
-.task, .habit { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+/* Linhas alinhadas pelo topo: o círculo, o título e as bolinhas da semana
+   começam na mesma linha — antes as bolinhas flutuavam no meio da linha. */
+.task, .habit { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .task:last-child, .habit:last-child { border-bottom: none; }
 .check {
-  width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1.5px solid #cfcfcf; background: var(--bg);
+  width: 26px; height: 26px; flex: none; margin-top: 1px; border-radius: 50%; border: 1.5px solid #cfcfcf; background: var(--bg);
   display: grid; place-items: center; color: #fff; transition: background 0.15s, border-color 0.15s, transform 0.1s; position: relative;
 }
 .check::after { content: ""; position: absolute; inset: -9px; }
@@ -154,16 +156,17 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .task-title, .habit-name { font-size: 15px; font-weight: 500; line-height: 1.35; }
 .task.done .task-title { color: var(--faint); text-decoration: line-through; text-decoration-thickness: 1px; }
 .habit.done .habit-name { color: var(--faint); }
-.task-meta, .habit-meta { font-size: 13px; color: var(--gray); margin-top: 2px; display: flex; gap: 8px; align-items: center; }
-.task-time { font-size: 13px; color: var(--gray); flex: none; font-variant-numeric: tabular-nums; }
+/* As etiquetas quebram para a linha de baixo de forma ordenada, em vez de
+   apertarem a data ou estourarem a linha. */
+.task-meta, .habit-meta { font-size: 13px; color: var(--gray); margin-top: 2px; display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 4px; align-items: center; }
 .tag { font-size: 11px; white-space: nowrap; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 99px; padding: 2px 8px; color: var(--gray); }
 .tag.strong { background: var(--ink); border-color: var(--ink); color: #fff; }
 .del { width: 44px; height: 44px; flex: none; display: grid; place-items: center; color: var(--faint); border-radius: 10px; }
 .del:active { color: var(--ink); background: var(--field); }
-/* Excluir em dois toques: o primeiro pede confirmação na própria linha,
-   o segundo exclui. Evita apagar uma tarefa com um toque sem querer. */
-.del.confirming { width: auto; min-width: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--field); }
-.week { display: flex; gap: 5px; flex: none; }
+/* "Excluir?" com largura fixa: a linha não encolhe nem salta quando o
+   botão de confirmar aparece no lugar da lixeira. */
+.del.confirming { width: 84px; min-width: 84px; padding: 0 12px; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--field); }
+.week { display: flex; gap: 5px; flex: none; margin-top: 9px; }
 .week i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .week i.on { background: var(--ink); }
 .week i.today { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--ink); }
@@ -181,11 +184,18 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .profile-head span { font-size: 14px; color: var(--gray); }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 0; border-bottom: 1px solid var(--line); font-size: 15px; min-height: 48px; }
 .row svg { color: var(--gray); flex: none; }
-.row .grow { flex: 1; }
-.row .value { font-size: 14px; color: var(--gray); }
-.row .chev { color: var(--faint); }
+.row .grow { flex: 1; min-width: 0; }
+.row .value { font-size: 14px; color: var(--gray); text-align: right; white-space: nowrap; }
 .row.danger { font-weight: 600; }
 .row.danger:active { opacity: 0.6; }
+/* Linha da foto: as duas ações cabem numa segunda linha à direita, em vez
+   de apertarem o rótulo numa só linha. */
+.photo-row { flex-wrap: wrap; row-gap: 2px; }
+.photo-row .actions { display: flex; gap: 16px; align-items: center; margin-left: auto; }
+.photo-row .actions .link { min-height: 44px; display: inline-flex; align-items: center; }
+/* Notificações: título e subtítulo em blocos, sem <br> solto. */
+.notif-title { display: block; font-weight: 600; }
+.notif-sub { display: block; font-size: 13px; color: var(--gray); margin-top: 2px; }
 
 /* ---------- Barra inferior com FAB central ---------- */
 .bottombar {
@@ -222,39 +232,44 @@ textarea.input { height: auto; min-height: 88px; padding: 14px 16px; resize: non
 .close { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: var(--soft); display: grid; place-items: center; color: var(--gray); flex: none; }
 .close:active { color: var(--ink); }
 .sheet .segmented { margin: 16px 0 22px; }
-.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { height: 40px; padding: 0 16px; border-radius: 99px; border: 1px solid var(--line); background: var(--bg); font-size: 14px; font-weight: 500; color: var(--gray); transition: all 0.15s; }
 .chip.active { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
+/* Chips em grade de 3 colunas iguais: prioridade, categoria e frequência
+   formam fileiras alinhadas, em vez de quebrarem em linhas desiguais. */
+.chip-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.chip-grid .chip { width: 100%; padding: 0 6px; font-size: 13px; display: flex; align-items: center; justify-content: center; white-space: nowrap; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 1.4fr; gap: 12px; margin-top: 26px; }
 .sheet-actions .btn-primary, .sheet-actions .btn-secondary { margin-top: 0; }
 .week-picker { display: flex; gap: 6px; }
 .week-picker button { flex: 1; aspect-ratio: 1; max-width: 44px; border-radius: 50%; border: 1px solid var(--line); font-size: 13px; color: var(--gray); position: relative; }
 .week-picker button::after { content: ""; position: absolute; inset: -5px; border-radius: 50%; }
-/* O seletor de data fica numa linha própria, com a mesma altura dos outros
-   campos (56px) — antes ele dividia a linha com os chips e ficava desalinhado. */
-.date-input { margin-top: 10px; }
 .week-picker button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.date-input { margin-top: 10px; }
 .confirm-box { background: var(--field); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; font-size: 13px; color: var(--ink); line-height: 1.5; margin-bottom: 14px; }
 .text-btn { font-size: 13px; color: var(--gray); padding: 4px 2px; }
 
 /* ---------- Progresso (Perfil) ---------- */
 .bars { display: flex; align-items: flex-end; gap: 8px; height: 110px; padding-top: 14px; }
-.bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 5px; }
+.bar-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 5px; }
 .bar-col .bar { width: 100%; max-width: 26px; border-radius: 4px 4px 0 0; background: var(--field); min-height: 4px; }
 .bar-col .bar.has { background: var(--ink); }
-.bar-col .bar-label { font-size: 12px; color: var(--gray); }
-.bar-col .bar-value { font-size: 12px; color: var(--gray); }
+.bar-col .bar-label { font-size: 11px; color: var(--gray); white-space: nowrap; }
+.bar-col .bar-value { font-size: 12px; color: var(--gray); white-space: nowrap; }
 .status { font-size: 13px; color: var(--gray); line-height: 1.55; padding: 14px 0; border-top: 1px solid var(--line); margin-top: 26px; }
 .status b { color: var(--ink); font-weight: 600; }
 
 /* ---------- Prioridade ---------- */
 .tag.prio-alta { background: var(--ink); border-color: var(--ink); color: #fff; }
+.tag.prio-media { background: var(--field); }
 .tag.prio-baixa { color: var(--faint); }
 
 /* ---------- Tela de visualização (detalhe) ---------- */
 .detail { padding-top: 14px; }
 .detail-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+/* Espaçador do mesmo tamanho do botão voltar: o título fica centrado de
+   verdade no cabeçalho de Notificações. */
+.detail-head .spacer { width: 44px; height: 44px; flex: none; }
 .detail-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.25; margin: 0 0 8px; }
 .detail-notes { font-size: 15px; color: var(--gray); line-height: 1.55; margin: 0 0 8px; white-space: pre-wrap; }
 .subtask { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
