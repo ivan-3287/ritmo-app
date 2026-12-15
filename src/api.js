@@ -77,15 +77,17 @@ export async function loadAll() {
   } catch (e) {
     if (e.unauthorized) {
       configured = false
-      return { tasks: [], habits: [], checks: [], configured: true, unauthorized: true }
+      return { tasks: [], habits: [], checks: [], configured: true, unauthorized: true, offline: false }
     }
     if (e.notConfigured) {
       configured = false
-      return { ...loadLocal(), configured: false }
+      return { ...loadLocal(), configured: false, offline: false }
     }
-    // Network error: still show local data rather than a blank app.
+    // Erro de rede: mostra os dados locais, mas avisa que está offline —
+    // antes o app mostrava os dados do aparelho em silêncio, como se
+    // estivessem sincronizados.
     configured = false
-    return { ...loadLocal(), configured: false }
+    return { ...loadLocal(), configured: false, offline: true }
   }
 }
 
